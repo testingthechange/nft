@@ -670,6 +670,38 @@ createServer(async (req, res) => {
         registrationReceiverContacted:true,registrationReceiverConfirmed:response.ok && receipt?.registrationMatched===true && receipt?.nftFieldsReceived===true,directusWriteTest:receipt?.directusWriteTest??null,upstreamStatus:response.status,stored:false,delivered:false});
       return;
     }
+    if (path === '/api/pipeline2/jingles/registered') {
+      if(req.method!=='POST'){json(res,405,{ok:false});return;}
+      const expected=process.env.AJINE_PIPELINE2_CONNECTION_TOKEN;
+      if(!expected||expected.length<32||req.headers.authorization!=='Bearer '+expected){json(res,401,{ok:false});return;}
+      res.setHeader('Cache-Control','no-store');
+      try{
+        let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>4096){json(res,413,{ok:false});return;}}
+        const {recipientId}=JSON.parse(raw);
+        if(typeof recipientId!=='string'||!recipientId||recipientId.length>200){json(res,400,{ok:false});return;}
+        const token=process.env.AJINE_DIRECTUS_TOKEN;
+        if(!token)throw Error('configuration');
+        const jingles=[];const seen=new Set();
+        for(let offset=0;;offset+=100){
+          const u=new URL('https://directus-on-nft.onrender.com/items/Jingle_Registry');
+          u.searchParams.set('filter[current_owner_reference][_eq]',recipientId);
+          u.searchParams.set('filter[registration_status][_eq]','available');
+          u.searchParams.set('fields','jingle_id,current_owner_reference,registration_status');
+          u.searchParams.set('sort','jingle_id');u.searchParams.set('limit','100');u.searchParams.set('offset',String(offset));
+          const response=await fetch(u,{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(15000)});
+          if(!response.ok)throw Error('registry');
+          const rows=(await response.json()).data;
+          if(!Array.isArray(rows)||rows.length>100)throw Error('rows');
+          for(const row of rows){
+            if(row.current_owner_reference!==recipientId||row.registration_status!=='available'||!/^AJINE-JINGLE-[A-F0-9]{64}$/.test(row.jingle_id)||seen.has(row.jingle_id))throw Error('identity');
+            seen.add(row.jingle_id);jingles.push({jingleId:row.jingle_id});
+          }
+          if(rows.length<100)break;
+          if(offset>=9900)throw Error('capacity');
+        }
+        json(res,200,{ok:true,schemaVersion:1,destination:'swag',registryConfirmed:true,jingles});return;
+      }catch{json(res,503,{ok:false});return;}
+    }
     if (path === '/api/nft/return/ping') {
       // Contract-only synthetic return ping: no third-party delivery or page rendering.
       json(res, 200, pingMyCollectionReturn());
