@@ -728,6 +728,13 @@ createServer(async (req, res) => {
   }
 }).listen(PORT, '0.0.0.0', () => {
   console.log('AJINE NFT API listening on port ' + PORT);
+  // Explicit operator-triggered recovery; no HTTP exposure or burn execution.
+  if(process.env.AJINE_JINGLE_REGISTRATION_RESERVATION_ID){
+    import('./pipeline2JingleRegistration.mjs')
+      .then(m=>m.registerProcessedJingles({reservationId:process.env.AJINE_JINGLE_REGISTRATION_RESERVATION_ID}))
+      .then(output=>console.info('AJINE_JINGLE_REGISTRATION_PASS',JSON.stringify({count:output.jingles.length,registryConfirmed:output.registryConfirmed})))
+      .catch(e=>console.error('AJINE_JINGLE_REGISTRATION_HELD',/^JINGLE_[A-Z_]+$/.test(e.message)?e.message:'INTERNAL_ERROR'));
+  }
   if(process.env.AJINE_JINGLE_REGISTRY_DATABASE_URL||process.env.AJINE_JINGLE_REGISTRY_KEY){
     import('./pipeline2PrivateJingleRegistry.mjs').then(m=>m.verifyPrivateJingleRegistry(process.env))
       .then(()=>console.info('AJINE_PRIVATE_REGISTRY_CONNECTION_PASS'))
