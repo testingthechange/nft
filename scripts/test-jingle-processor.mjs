@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {processJingleIntake,JINGLE_RULES_BOARD} from '../server/pipeline2JingleProcessor.mjs';
+const jingleIds = Array.from({length:5},(_,i)=>'AJINE-JINGLE-'+String(i).repeat(64));
+const output=processJingleIntake({jingleIds,recipientId:'synthetic-test'});
+assert.deepEqual(JINGLE_RULES_BOARD,[]);
+assert.deepEqual(output.directus.jingles.map(x=>x.jingleId),jingleIds);
+assert.deepEqual(output.pipeline2.jingles,output.directus.jingles);
+assert.equal(output.pipeline2.destination,'swag');
+assert.throws(()=>processJingleIntake({jingleIds:Array(5).fill(jingleIds[0]),recipientId:'test'}));
+assert.throws(()=>processJingleIntake({jingleIds,recipientId:''}));
+console.log('JINGLE_PROCESSOR_STRUCTURE_PASS');
