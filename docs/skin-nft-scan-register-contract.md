@@ -27,3 +27,18 @@ Do not publicly expose scan history, users' identities, wallet binding, raw NFC 
 ## Current mock
 
 The Skin App Lab provides synthetic owner and non-owner scenarios and an in-memory history cleared on reset/reload. No production customer identities, evidence, durable audit log or stolen-NFT list exists yet. The existing read-only NFT registry check continues to indicate chainVerified=false and ownershipVerified=false.
+
+## Future owner scan notifications (not implemented)
+
+When a verified NFT's QR or cryptographic NFC chip is scanned by an independently authenticated device that is **not** the current verified owner's device, the system may notify the current, verified owner. The notification must distinguish these events from ordinary scans, and must not claim theft.
+
+Suggested owner-facing message: "Security notice: Your NFT was scanned from another device. We are letting you know so you can review unexpected activity. This scan does not mean your NFT was transferred or stolen."
+
+- Notify only the **current verified owner** determined by Polygon and verified AJINE wallet binding, not the original buyer by default (export and resale can change ownership).
+- Require proof that the scan came from a genuine verification event; do not allow arbitrary anonymous QR queries to spam owners with alerts.
+- Rate-limit, deduplicate and allow owner notification preferences; avoid exposing scanner identity, detailed location, device fingerprints or other personal information in owner alerts.
+- Record a minimally necessary, authenticated scan event in a private audit service, with retention limits and restricted access. Where authentication is unavailable, store no claimed person identity.
+- Never turn a non-owner scan into a stolen-NFT designation or a list of suspected users. Lost/stolen reports require independent owner authorization and review.
+- NFC authenticity and app-session verification are not available yet. No real notifications should be dispatched until these prerequisites are implemented and tested.
+
+The current lab provides **simulated** security notices only, in React memory. No email, SMS, push notification, owner lookup or persistent audit is invoked.

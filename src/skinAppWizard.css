@@ -81,3 +81,9 @@
 .sw-scan-entries li{font-size:11px;color:#b6c6d9}
 .sw-scan-entries li span,.sw-scan-entries li strong{display:block;margin-top:4px}
 .sw-scan-entries li strong{font-weight:500;color:#e6effc}
+
+.sw-owner-alerts{display:grid;gap:10px;max-height:300px;overflow:auto}
+.sw-owner-alert{border:1px solid #657c9a;background:#21324a;padding:14px;display:grid;gap:8px}
+.sw-owner-alert>strong{color:#f0f6ff;font-size:13px;line-height:1.4}
+.sw-owner-alert small{color:#a9bdd7;font-size:10px;line-height:1.5}
+.sw-owner-alert p{color:#d3e0f0;font-size:12px;line-height:1.6;margin:0}
