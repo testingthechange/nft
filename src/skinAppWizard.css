@@ -59,3 +59,6 @@
 .sw-actions{display:flex;flex-wrap:wrap;gap:10px}
 .sw-disclaimer{font-size:11px;color:#9baec5;line-height:1.6;margin-top:55px;max-width:1000px}
 @media(max-width:760px){.sw-page{padding:38px 6% 70px}.sw-intro{grid-template-columns:1fr;gap:15px;padding-bottom:40px}.sw-layout{grid-template-columns:1fr;justify-items:center}.sw-phone{width:100%;max-width:430px}.sw-sidebar{width:100%}}
+
+.sw-biometric{display:flex;gap:12px;align-items:center;margin-top:4px;font-size:12px;color:#d9e7f7;line-height:1.5;cursor:pointer}
+.sw-form .sw-biometric input[type="checkbox"]{width:18px;height:18px;min-width:18px;flex:0 0 18px;accent-color:#bed2ed;margin:0}
