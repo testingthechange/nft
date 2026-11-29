@@ -5,6 +5,8 @@ const apply=process.argv.includes('--apply');
 if(!token)throw Error('AJINE_DIRECTUS_TOKEN_REQUIRED');
 const collection='Owners_Accounts';
 const definitions=[
+ {field:'customer_identity_lookup',type:'string',schema:{is_unique:true,is_nullable:true}},
+ {field:'customer_encrypted_payload',type:'json',schema:{is_nullable:true}},
  {field:'ajine_customer_id',type:'string',schema:{is_unique:true,is_nullable:true}},
  {field:'clerk_user_id',type:'string',schema:{is_unique:true,is_nullable:true}},
  {field:'clerk_issuer',type:'string',schema:{is_nullable:true}},
