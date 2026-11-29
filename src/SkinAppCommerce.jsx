@@ -1,6 +1,6 @@
 import React,{useMemo,useState} from "react";
 import {MOCK_NFT} from "./skinAppMockFlow.js";
-import {priceListing,createDemoListing,confirmDemoListing,DEMO_MARKET_LISTINGS,searchDemoListings,submitDemoBid,makeDemoSellerOfferNotice,respondToDemoBid} from "./skinAppCommerceMock.js";
+import {priceListing,createDemoListing,confirmDemoListing,DEMO_MARKET_LISTINGS,searchDemoListings,submitDemoBid,makeDemoSellerOfferNotice,respondToDemoBid,makeDemoSellerAcceptance} from "./skinAppCommerceMock.js";
 import "./skinAppCommerce.css";
 const dollars=cents=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(cents/100);
 const formatDate=date=>date?new Date(date+"T12:00:00").toLocaleDateString("en-US",{year:"numeric",month:"short",day:"numeric"}):"";
@@ -18,6 +18,10 @@ export default function SkinAppCommerce({onBack}){
  const [bids,setBids]=useState([]);
  const [sellerInbox,setSellerInbox]=useState([]);
  const [inboxSeller,setInboxSeller]=useState("SYNTHETIC_SELLER_202");
+ const [contactMethod,setContactMethod]=useState("email");
+ const [contactValue,setContactValue]=useState("");
+ const [contactConsent,setContactConsent]=useState(false);
+ const [sellerAcceptances,setSellerAcceptances]=useState([]);
  const pricing=useMemo(()=>{try{return asking?priceListing(asking):null}catch{return null}},[asking]);
  function submit(e){
   e.preventDefault();setMessage("");
@@ -33,10 +37,19 @@ export default function SkinAppCommerce({onBack}){
  }
  const latest=listings[0]||null;
  const inboxOffers=sellerInbox.filter(notice=>notice.recipient===inboxSeller);
+ function confirmSellerContact(bid){
+  try{
+   const acceptance=makeDemoSellerAcceptance(bid,{contactMethod,contactValue,confirmed:contactConsent});
+   setSellerAcceptances(prev=>[acceptance,...prev.filter(x=>x.bidId!==bid.id)]);
+   setContactConsent(false);setContactValue("");
+   setMessage(acceptance.route==="free_direct_contact"?"Contact-sharing preview created. No email/text was sent.":"Stripe checkout route preview created. No payment link, account or transfer was created.");
+  }catch{setMessage("Seller must confirm sharing a valid email address or phone number.");}
+ }
  function respond(id,decision){
   setBids(prev=>prev.map(bid=>bid.id===id?respondToDemoBid(bid,decision):bid));
   setSellerInbox(prev=>prev.map(note=>note.bidId===id?{...note,read:true,status:decision+"_by_seller_demo"}:note));
-  setMessage("Seller response simulated. Buyer status updated in demo. No email, payment or NFT transfer.");
+  setContactConsent(false);setContactValue("");
+  setMessage("Seller response simulated. If accepted, seller must confirm contact details. No payment or NFT transfer.");
  }
  const search=searchDemoListings([...DEMO_MARKET_LISTINGS,...listings],query);
  const selected=search.find(item=>item.id===selectedId)||null;
@@ -67,7 +80,7 @@ export default function SkinAppCommerce({onBack}){
     <div><span>Asking price</span><b>{dollars(pricing.askCents)}</b></div>
     <div><span>{pricing.tier==="seller_direct"?"Added fee":pricing.tier==="buyer_service_fee"?"Buyer service fee":"Provisional AJINE commission (22%)"}</span><b>{dollars(pricing.feeCents)}</b></div>
     <div className="sw-market-total"><span>Buyer-visible total</span><b>{dollars(pricing.buyerCents)}</b></div>
-    <p>{pricing.tier==="seller_direct"?"Below $300: after seller confirmation, arrange transfer directly with the buyer.":pricing.tier==="buyer_service_fee"?"$300–$700: buyer search displays asking price plus $25.":"Above $700: buyer total uses asking price plus provisional 22% AJINE commission; sales team review required before publication."}</p>
+    <p>{pricing.tier==="seller_direct"?"Below $300: after seller confirmation, arrange transfer directly with the buyer.":pricing.tier==="buyer_service_fee"?"$300–$699.99: buyer search displays asking price plus $25. At $700, sales-assisted commission applies.":"$700 and above: buyer total uses asking price plus provisional 22% AJINE commission; sales team review required before publication."}</p>
    </div>}
    <label className="sw-market-check"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/><span>Yes, I want to post this card for sale. I authorize this listing request and understand confirmation is required.</span></label>
    <button type="submit" disabled={!pricing||!date||!time||!consent}>Request Sale Listing (Demo)</button>
@@ -129,7 +142,24 @@ export default function SkinAppCommerce({onBack}){
        <button type="button" onClick={()=>respond(bid.id,"accepted")}>Accept Offer (Demo)</button>
        <button type="button" onClick={()=>respond(bid.id,"declined")}>Decline Offer (Demo)</button>
       </div>}
-      {bid?.status==="accepted_by_seller_demo"&&<p>Accepted in demo — transfer arrangements remain pending. No payment, agreement or ownership transfer occurred.</p>}
+      {bid?.status==="accepted_by_seller_demo"&&<div className="sw-market-form">
+       <strong>Seller acceptance · Confirm contact preference</strong>
+       <p>Choose how the buyer may contact you. Your details are not visible in public search. The demo does not actually send them.</p>
+       <div className="sw-market-tabs">
+        <button type="button" className={contactMethod==="email"?"selected":""} onClick={()=>{setContactMethod("email");setContactValue("");setContactConsent(false);}}>Email me</button>
+        <button type="button" className={contactMethod==="text"?"selected":""} onClick={()=>{setContactMethod("text");setContactValue("");setContactConsent(false);}}>Text me</button>
+       </div>
+       <label htmlFor={"sw-seller-contact-"+bid.id}>{contactMethod==="email"?"Contact email":"Mobile number"}</label>
+       <input id={"sw-seller-contact-"+bid.id} type={contactMethod==="email"?"email":"tel"} value={contactValue} onChange={e=>{setContactValue(e.target.value);setContactConsent(false);}} placeholder={contactMethod==="email"?"seller@example.com":"+1 555 000 0000"}/>
+       <label className="sw-market-check"><input type="checkbox" checked={contactConsent} onChange={e=>setContactConsent(e.target.checked)}/><span>I confirm my acceptance and authorize sharing this contact method only with the buyer for this bid, after any required payment.</span></label>
+       <button type="button" disabled={!contactConsent||!contactValue.trim()||sellerAcceptances.some(a=>a.bidId===bid.id)} onClick={()=>confirmSellerContact(bid)}>Confirm Seller Acceptance (Demo)</button>
+       {sellerAcceptances.filter(a=>a.bidId===bid.id).map(a=><div className="sw-market-item" key={a.bidId}>
+        <strong>{a.route==="free_direct_contact"?"Free tier — Direct contact":"Stripe payment routing preview"}</strong>
+        <p>Accepted bid {dollars(bid.offerCents)} · Buyer total {dollars(a.amountCents)} · Fee {dollars(a.feeCents)}</p>
+        <small>{a.route==="free_direct_contact"?"Seller contact-sharing preview only — no message sent.":a.route==="stripe_standard_25_fee"?"Stripe marketplace $25 fee route · Not connected.":"Separate sales-assisted 22% Stripe route · Not connected."}</small>
+        <small>Contact: {a.method==="email"?"email":"text"} selected · Private field, never displayed to buyer search</small>
+       </div>)}
+      </div>}
      </div>;
     }):<p>No bids for this seller yet. Go to Buy / Search, open a card and submit a demo bid.</p>}
    </div>}
@@ -138,7 +168,7 @@ export default function SkinAppCommerce({onBack}){
    <p>Above-$700 requests enter this private queue before they can be published. A real backend write and sales-team routing require authenticated ownership and server-side authorization.</p>
    {listings.filter(x=>x.salesReview).length?listings.filter(x=>x.salesReview).map(item=><div key={item.id} className="sw-market-item"><strong>{item.id} · Review required</strong><small>Seller {item.seller} · {item.nft}</small><p>Ask {dollars(item.askCents)} + commission {dollars(item.feeCents)} = Buyer price {dollars(item.buyerCents)}</p><small>Seller email: {item.confirmationEmail.replaceAll("_"," ")} · Backend: not posted</small></div>):<p>No requests above $700 yet.</p>}
   </div>}
-  <p className="sw-market-note">Test data is held in this page only and disappears on reload. No seller email has been sent. Commission is provisional pending business approval.</p>
+  <p className="sw-market-note">Test data is held in this page only and disappears on reload. No email or text has been sent, and neither resale Stripe route is connected. Commission is provisional pending business approval.</p>
   <button type="button" className="sw-market-back" onClick={onBack}>Back to NFT Scanner</button>
  </div>;
 }
