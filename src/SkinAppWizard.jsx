@@ -18,8 +18,69 @@ export default function SkinAppWizard(){
  const [device,setDevice]=useState("My phone");
  const [error,setError]=useState("");
  const [scannerId,setScannerId]=useState("");
- const [scannerResult,setScannerResult]=useState("");
- const reset=()=>{setStep(0);setFirstName("");setLastName("");setEnableBiometric(false);setMethod("email");setCode("");setDevice("My phone");setScannerId("");setScannerResult("");setError("");};
+ const [scannerResult,setScannerResult]=useState(null);
+ const [scannerBusy,setScannerBusy]=useState(false);
+ const [cameraActive,setCameraActive]=useState(false);
+ const videoRef=React.useRef(null);
+ const streamRef=React.useRef(null);
+ const scanFrameRef=React.useRef(null);
+ function stopCamera(){
+  if(scanFrameRef.current!==null){cancelAnimationFrame(scanFrameRef.current);scanFrameRef.current=null;}
+  if(streamRef.current){for(const track of streamRef.current.getTracks())track.stop();streamRef.current=null;}
+  if(videoRef.current)videoRef.current.srcObject=null;
+  setCameraActive(false);
+ }
+ React.useEffect(()=>()=>{if(scanFrameRef.current!==null)cancelAnimationFrame(scanFrameRef.current);streamRef.current?.getTracks().forEach(track=>track.stop());},[]);
+ const reset=()=>{stopCamera();setStep(0);setFirstName("");setLastName("");setEnableBiometric(false);setMethod("email");setCode("");setDevice("My phone");setScannerId("");setScannerResult(null);setError("");};
+ async function validateId(value){
+  if(scannerBusy)return;
+  setScannerBusy(true);setScannerResult(null);
+  try{
+   const r=await fetch("https://ajine-nft-api.onrender.com/api/public/scanner/validate?id="+encodeURIComponent(value.trim()),{
+    cache:"no-store",credentials:"omit",signal:AbortSignal.timeout(12000)
+   });
+   const data=await r.json();
+   if(!r.ok||data?.ok!==true)throw Error("validation");
+   if(data.found===false)setScannerResult({kind:"not_found",title:"ID not found",detail:"This Jingle ID was not found in the NFT registry. It is not confirmed as authentic."});
+   else if(data.found===true&&data.result==="registered"&&data.assetType==="jingle"&&data.authenticityVerified===false&&data.ownershipVerified===false)
+    setScannerResult({kind:"registered",title:"Jingle ID registered",detail:data.provenanceStatus==="recorded_not_independently_verified"?"A provenance record exists, but ownership and authenticity are not independently verified.":"The ID exists in the registry. Full provenance and current ownership are not yet verified."});
+   else throw Error("contract");
+  }catch{
+   setScannerResult({kind:"unavailable",title:"Validation unavailable",detail:"The registry could not confirm this scan. Please try again later."});
+  }finally{setScannerBusy(false);}
+ }
+ async function startCamera(){
+  if(cameraActive){stopCamera();return;}
+  if(!navigator.mediaDevices?.getUserMedia||typeof window.BarcodeDetector!=="function"){
+   setScannerResult({kind:"unavailable",title:"Camera scanning unavailable",detail:"This browser does not support QR camera detection. Enter a Jingle ID or QR URL below."});return;
+  }
+  try{
+   const detector=new window.BarcodeDetector({formats:["qr_code"]});
+   const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"},audio:false});
+   streamRef.current=stream;setCameraActive(true);setScannerResult(null);
+   if(videoRef.current){videoRef.current.srcObject=stream;await videoRef.current.play();}
+   let last=0;let checking=false;
+   async function frame(t){
+    if(!streamRef.current)return;
+    if(t-last>330&&!checking&&videoRef.current?.readyState>=2){
+     checking=true;last=t;
+     try{
+      const hits=await detector.detect(videoRef.current);
+      if(hits.length){
+       const value=hits[0].rawValue||"";
+       stopCamera();setScannerId(value.slice(0,512));void validateId(value);return;
+      }
+     }catch{}
+     checking=false;
+    }
+    scanFrameRef.current=requestAnimationFrame(frame);
+   }
+   scanFrameRef.current=requestAnimationFrame(frame);
+  }catch{
+   stopCamera();
+   setScannerResult({kind:"unavailable",title:"Camera not available",detail:"Camera permission was denied or QR scanning is unsupported. Enter the ID manually."});
+  }
+ }
  const next=n=>{setStep(n);setError("");};
  function lookup(e){
   e.preventDefault();
@@ -49,18 +110,18 @@ export default function SkinAppWizard(){
      {step===5&&<div className="sw-form sw-scanner-page">
        <small>AJINE SKIN APP / SCANNER MOCK</small>
        <h2>Scan. Verify. Discover.</h2>
-       <p>Welcome to your mock AJINE scanner. Explore how a collectible QR scan or identification lookup will work in the app.</p>
-       <div className="sw-camera" role="img" aria-label="Simulated QR code camera view. No camera is active.">
-        <div className="sw-camera-frame"><span className="sw-corner-mark">⌗</span><span>QR SCANNER PREVIEW</span><small>CAMERA OFF · MOCK ONLY</small></div>
+       <p>Read-only Jingle registry lookup. A registered ID is not proof of current ownership or full collectible authenticity.</p>
+       <div className="sw-camera" aria-label="QR camera preview area">
+        <video ref={videoRef} className="sw-camera-video" playsInline muted style={{display:cameraActive?"block":"none"}}/><div className="sw-camera-frame" style={{display:cameraActive?"none":"flex"}}><span className="sw-corner-mark">⌗</span><span>QR SCANNER</span><small>{cameraActive?"CAMERA ACTIVE":"CAMERA OFF"}</small></div>
        </div>
-       <Button onClick={()=>setScannerResult("Camera is not connected in this mock. Live QR scanning will be added to the Skin App.")}>Scan QR Code (Demo)</Button>
-       <div className="sw-scanner-divider">OR ENTER A COLLECTIBLE ID</div>
-       <form className="sw-form" onSubmit={e=>{e.preventDefault();setScannerResult(scannerId.trim()?"Demo lookup only. No registry was queried and no ownership was verified.":"Enter an ID to try the mock lookup.");}}>
-        <label htmlFor="sw-collectible">Collectible identification number</label>
-        <input id="sw-collectible" value={scannerId} onChange={e=>{setScannerId(e.target.value);setScannerResult("");}} maxLength={90} placeholder="Enter collectible ID"/>
-        <Button type="submit">Look Up ID →</Button>
+       <Button onClick={startCamera}>{cameraActive?"Stop Camera":"Scan QR Code"}</Button>
+       <div className="sw-scanner-divider">OR ENTER A JINGLE ID / QR LINK</div>
+       <form className="sw-form" onSubmit={e=>{e.preventDefault();if(scannerId.trim())void validateId(scannerId);else setScannerResult({kind:"invalid",title:"ID required",detail:"Enter a Jingle ID or supported AJINE QR URL."});}}>
+        <label htmlFor="sw-collectible">Jingle ID or AJINE QR link</label>
+        <input id="sw-collectible" value={scannerId} onChange={e=>{setScannerId(e.target.value);setScannerResult(null);}} maxLength={512} placeholder="AJINE-JINGLE-… or QR URL"/>
+        <Button type="submit" disabled={scannerBusy}>{scannerBusy?"Checking registry…":"Validate ID →"}</Button>
        </form>
-       {scannerResult&&<p className="sw-scanner-result" role="status">{scannerResult}</p>}
+       {scannerResult&&<div className="sw-scanner-result" role="status"><strong>{scannerResult.title}</strong><p>{scannerResult.detail}</p></div>}
        <Button secondary onClick={reset}>Reset Entire Setup</Button>
       </div>}
      {error&&<p className="sw-error" role="alert">{error}</p>}
@@ -68,6 +129,6 @@ export default function SkinAppWizard(){
    </div>
    <aside className="sw-sidebar"><div className="sw-steps">{STEPS.map((title,i)=><div className={"sw-step "+(i===step?"current":i<step?"complete":"")} key={title}><span>{i<step?"✓":String(i+1).padStart(2,"0")}</span><div><b>{title}</b><small>{["Mock name lookup","Confirm possible match","Email or SMS code","Device setup · Optional biometrics","Complete setup and open scanner","Mock QR and collectible ID lookup"][i]}</small></div></div>)}</div><div className="sw-panel"><small className="section-label">REAL INTEGRATION / LATER</small><h3>Independent identity, shared provenance.</h3><p>Third Party registration is already delivered through NFT Gathering to the encrypted AJINE Customer Registry. The future app will have its own login and link to that permanent customer ID.</p><p><b>Not yet connected:</b> encrypted name/contact lookup, AJINE Resend verification email, SMS provider, and device-bound login.</p></div><div className="sw-actions">{step>0&&step<4&&<Button secondary onClick={()=>next(step-1)}>← Back</Button>}<Button secondary onClick={reset}>Reset wizard</Button></div></aside>
   </div>
-  <p className="sw-disclaimer">MOCK ONLY — No private customer records are read, no login is granted, no verification message is delivered, and no data is persisted. Never enter real personal information in this demo.</p>
+  <p className="sw-disclaimer">SETUP MOCK — No customer login or identity verification is performed. Scanner validation checks public-safe Jingle registration status through the NFT API, but does not verify ownership or full provenance. Camera frames stay in your browser.</p>
  </section>;
 }
