@@ -10,8 +10,9 @@ const capabilities = [
 ];
 
 const pages = ["Home", "Commerce", "Provenance", "Burn Board", "Skin App Lab", "Log In"];
-const routes = { Home: "/", Commerce: "/commerce", Provenance: "/provenance", "Burn Board": "/burn-board", "Skin App Lab": "/skin-app-lab", "Log In": "/login" };
+const routes = { Home: "/", Commerce: "/commerce", Provenance: "/provenance", "Burn Board": "/burn-board", "Skin App Lab": "/#/skin-app-lab", "Log In": "/login" };
 function currentPage() {
+  if (window.location.hash === "#/skin-app-lab") return "Skin App Lab";
   const path = window.location.pathname.replace(/\/$/, "") || "/";
   return pages.find(page => routes[page] === path) || "Home";
 }
