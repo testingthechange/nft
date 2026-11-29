@@ -1,0 +1,67 @@
+// Private customer vault. Neither Clerk identifiers nor issuer are stored in plaintext.
+import {randomUUID,randomBytes,createCipheriv,createDecipheriv,createHmac,hkdfSync} from 'node:crypto';
+const BASE='https://directus-on-nft.onrender.com/items/Owners_Accounts';
+const ID=/^user_[A-Za-z0-9]+$/;
+const OWN=/^AJINE-CUSTOMER-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+function config(env){
+ if(!/^[a-fA-F0-9]{64}$/.test(env.AJINE_CUSTOMER_REGISTRY_KEY||''))throw Error('CUSTOMER_KEY_MISSING');
+ if(typeof env.AJINE_DIRECTUS_TOKEN!=='string'||env.AJINE_DIRECTUS_TOKEN.length<8)throw Error('CUSTOMER_DIRECTUS_NOT_CONFIGURED');
+ if(typeof env.AJINE_CUSTOMER_CLERK_ISSUER!=='string'||!/^https:\/\/[a-zA-Z0-9.-]+\/?$/.test(env.AJINE_CUSTOMER_CLERK_ISSUER))throw Error('CUSTOMER_ISSUER_NOT_CONFIGURED');
+ const root=Buffer.from(env.AJINE_CUSTOMER_REGISTRY_KEY,'hex');
+ return {encryption:Buffer.from(hkdfSync('sha256',root,Buffer.from('AJINE-CUSTOMER-v1'),Buffer.from('aes256gcm'),32)),
+ lookup:Buffer.from(hkdfSync('sha256',root,Buffer.from('AJINE-CUSTOMER-v1'),Buffer.from('hmacsha256'),32)),
+ token:env.AJINE_DIRECTUS_TOKEN,issuer:env.AJINE_CUSTOMER_CLERK_ISSUER};
+}
+function lookup(identity,key){
+ return 'c1_'+createHmac('sha256',key).update(identity.clerk_issuer+'\0'+identity.clerk_user_id,'utf8').digest('hex');
+}
+function aad(id,ownerLookup){return Buffer.from('AJINE-CUSTOMER-v1\0'+id+'\0'+ownerLookup,'utf8')}
+function encrypt(identity,id,ownerLookup,key){
+ const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv);
+ cipher.setAAD(aad(id,ownerLookup));
+ const data=Buffer.concat([cipher.update(JSON.stringify(identity),'utf8'),cipher.final()]);
+ return {version:1,alg:'AES-256-GCM',iv:iv.toString('base64'),tag:cipher.getAuthTag().toString('base64'),ciphertext:data.toString('base64')};
+}
+function decrypt(envelope,id,ownerLookup,key){
+ if(envelope?.version!==1||envelope?.alg!=='AES-256-GCM')throw Error('CUSTOMER_ENVELOPE_INVALID');
+ const iv=Buffer.from(envelope.iv||'','base64'),tag=Buffer.from(envelope.tag||'','base64'),data=Buffer.from(envelope.ciphertext||'','base64');
+ if(iv.length!==12||tag.length!==16||!data.length||data.length>4096)throw Error('CUSTOMER_ENVELOPE_INVALID');
+ const decipher=createDecipheriv('aes-256-gcm',key,iv);
+ decipher.setAAD(aad(id,ownerLookup));decipher.setAuthTag(tag);
+ return JSON.parse(Buffer.concat([decipher.update(data),decipher.final()]).toString('utf8'));
+}
+export async function registerEncryptedCustomer(record,{env=process.env,request=fetch}={}){
+ const c=config(env),identity=record?.customer;
+ if(!ID.test(identity?.clerk_user_id||'')||identity.clerk_user_id!==record.registered_owner_id||
+    identity.clerk_issuer!==c.issuer||!Number.isFinite(Date.parse(record.registration_date||'')))throw Error('CUSTOMER_REGISTRATION_INVALID');
+ const ownerLookup=lookup(identity,c.lookup);
+ const headers={Authorization:'Bearer '+c.token,'Content-Type':'application/json'};
+ const params=new URLSearchParams({'filter[customer_identity_lookup][_eq]':ownerLookup,fields:'id,ajine_customer_id,customer_identity_lookup,customer_encrypted_payload',limit:'2'});
+ async function readback(){
+  const r=await request(BASE+'?'+params,{headers,redirect:'error',signal:AbortSignal.timeout(10000)});
+  if(!r.ok)throw Error('CUSTOMER_READBACK_UNAVAILABLE');
+  const rows=(await r.json()).data;
+  if(!Array.isArray(rows)||rows.length>1)throw Error('CUSTOMER_RECORD_AMBIGUOUS');
+  const row=rows[0];
+  if(!row)return null;
+  if(!OWN.test(row.ajine_customer_id||'')||row.customer_identity_lookup!==ownerLookup)throw Error('CUSTOMER_REFERENCE_INVALID');
+  const existing=decrypt(row.customer_encrypted_payload,row.ajine_customer_id,ownerLookup,c.encryption);
+  if(existing?.clerk_user_id!==identity.clerk_user_id||existing?.clerk_issuer!==identity.clerk_issuer||!Number.isFinite(Date.parse(existing.first_seen_at||'')))throw Error('CUSTOMER_IDENTITY_CONFLICT');
+  return row;
+ }
+ if(await readback())return {stored:true,outcome:'existing'};
+ const ajineId='AJINE-CUSTOMER-'+randomUUID();
+ const body={ajine_customer_id:ajineId,customer_identity_lookup:ownerLookup,
+    customer_encrypted_payload:encrypt({...identity,first_seen_at:new Date().toISOString()},ajineId,ownerLookup,c.encryption),
+    account_status:'active',verification_status:'clerk_verified'};
+ // One write, then authoritative readback. Unique lookup index handles races.
+ let status;
+ try{
+  const r=await request(BASE,{method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(10000)});
+  status=r.status;
+ }catch{status=0}
+ if(status!==0&&status!==200&&status!==201&&status!==409)throw Error('CUSTOMER_WRITE_REJECTED');
+ const verified=await readback();
+ if(!verified)throw Error('CUSTOMER_WRITE_NOT_CONFIRMED');
+ return {stored:true,outcome:verified.ajine_customer_id===ajineId?'created':'existing'};
+}
