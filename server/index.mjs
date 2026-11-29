@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
+import { registerEncryptedCustomer } from './encryptedCustomerRegistration.mjs';
 import { runFirstBetaMint, recoverFirstBetaReturn , recoverVerifiedBetaReturn} from './nftBetaMintExecution.mjs';
 import { buildFirstBetaMetadata } from './nftBetaMetadataEndpoint.mjs';
 import { checkBlockRadiusPreMint } from './nftBetaPreMintCheck.mjs';
@@ -549,6 +550,30 @@ createServer(async (req, res) => {
       } catch(error) {
         json(res,422,{ok:false,error:error?.message || 'invalid_pipeline1_package',
           stored:false,delivered:false});
+      }
+      return;
+    }
+    if (path === '/api/integrations/registration/customer-store') {
+      // Separate opt-in write boundary; inspection always stays read-only.
+      if(req.method!=='POST'){json(res,405,{ok:false,error:'method_not_allowed'});return;}
+      if(process.env.AJINE_CUSTOMER_REGISTRY_WRITE_ENABLED!=='true'){json(res,503,{ok:false,error:'customer_registry_write_disabled'});return;}
+      if(!authorized(req)){json(res,401,{ok:false,error:'unauthorized'});return;}
+      let body;
+      try{body=await readJson(req);}catch(error){json(res,error.http||400,{ok:false,error:error.message});return;}
+      const result=validateConfirmedRegistrationJson(body);
+      if(!result.ok||!result.record.customer){json(res,422,{ok:false,error:'invalid_customer_registration'});return;}
+      const board=buildNftGatheringBoard({verifiedRegistration:{verified:true,record:result.record}});
+      if(!Object.values(board.groups.customer).every(slot=>slot.status==='ready')||
+         !Object.values(board.groups.registration).every(slot=>slot.status==='ready')){
+        json(res,422,{ok:false,error:'customer_gathering_incomplete'});return;
+      }
+      try{
+        const receipt=await registerEncryptedCustomer(result.record);
+        console.info('AJINE_CUSTOMER_REGISTRY_PASS',JSON.stringify({stored:true,outcome:receipt.outcome}));
+        json(res,200,{ok:true,stored:true,outcome:receipt.outcome,customer_slots_landed:true});
+      }catch{
+        console.warn('AJINE_CUSTOMER_REGISTRY_HELD');
+        json(res,503,{ok:false,stored:false,error:'customer_registry_not_confirmed'});
       }
       return;
     }
