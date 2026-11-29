@@ -70,3 +70,7 @@
 .sw-scanner-divider{font-size:10px;letter-spacing:.14em;text-align:center;color:#91a8c4;padding:6px 0}
 .sw-scanner-result{padding:14px;border:1px solid #57708d;background:#1a2c40;color:#d4e3f4;font-size:12px;line-height:1.6}
 .sw-scanner-page>.sw-form{gap:12px}
+
+.sw-camera-video{width:100%;max-height:300px;object-fit:cover;border:1px solid #91b8e4;border-radius:7px}
+.sw-scanner-result strong{display:block;color:#e4f1ff;font-size:13px;margin-bottom:7px}
+.sw-scanner-result p{margin:0;font-size:12px;line-height:1.5}
