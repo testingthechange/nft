@@ -20,7 +20,9 @@ export default function SkinAppWizard(){
  const [scannerId,setScannerId]=useState("");
  const [scannerResult,setScannerResult]=useState(null);
  const [scanBusy,setScanBusy]=useState(false);
- const reset=()=>{setStep(0);setFirstName("");setLastName("");setEnableBiometric(false);setMethod("email");setCode("");setDevice("My phone");setScannerId("");setScannerResult(null);setScanBusy(false);setError("");};
+ const [scanScenario,setScanScenario]=useState("owner");
+ const [scanRegister,setScanRegister]=useState([]);
+ const reset=()=>{setStep(0);setFirstName("");setLastName("");setEnableBiometric(false);setMethod("email");setCode("");setDevice("My phone");setScannerId("");setScannerResult(null);setScanBusy(false);setScanScenario("owner");setScanRegister([]);setError("");};
  const next=n=>{setStep(n);setError("");};
  async function checkNft(raw){
   if(scanBusy)return;
@@ -41,6 +43,20 @@ export default function SkinAppWizard(){
   }catch{
    setScannerResult({title:"NFT validation unavailable",detail:"The NFT registry could not complete this check. The scan is not verified."});
   }finally{setScanBusy(false);}
+ }
+ function simulateRegisteredScan(){
+  // Demonstration only: NO authenticated AJINE user, Polygon ownership evidence, or NFC proof.
+  const simulatedOwner=scanScenario==="owner";
+  const outcome=simulatedOwner?"demo_owner_confirmed":"demo_valid_nft_other_owner";
+  const event={sequence:scanRegister.length+1,subject:"Synthetic NFT slab",outcome,
+    scanner:"Demo person (not identified)",source:"QR / NFC simulation"};
+  setScanRegister(prev=>[event,...prev].slice(0,20));
+  setScannerResult({
+   title:simulatedOwner?"DEMO: Owner confirmed":"DEMO: Valid NFT · Not your ownership",
+   detail:simulatedOwner?
+    "Simulated authenticated customer matches the simulated blockchain owner. No real owner, blockchain or chip verification occurred.":
+    "Simulated NFT is valid but the scanning person is not the registered owner. This is not evidence of theft."
+  });
  }
  function lookup(e){
   e.preventDefault();
@@ -82,6 +98,18 @@ export default function SkinAppWizard(){
         <Button type="submit" disabled={scanBusy}>{scanBusy?"Validating…":"Validate NFT →"}</Button>
        </form>
        {scannerResult&&<div className="sw-scanner-result" role="status"><strong>{scannerResult.title}</strong><p>{scannerResult.detail}</p></div>}
+       <div className="sw-scan-register">
+        <strong>Scan Register · Test scenarios</strong>
+        <p>Choose a synthetic person and record a simulated scan result. Real customer identity is not connected.</p>
+        <div className="sw-methods">
+         <button type="button" className={scanScenario==="owner"?"selected":""} aria-pressed={scanScenario==="owner"} onClick={()=>setScanScenario("owner")}>Owner<small>Simulated match</small></button>
+         <button type="button" className={scanScenario==="other"?"selected":""} aria-pressed={scanScenario==="other"} onClick={()=>setScanScenario("other")}>Someone else<small>Simulated non-owner</small></button>
+        </div>
+        <Button onClick={simulateRegisteredScan}>Simulate Scan → Record Result</Button>
+        <div className="sw-note">A scan by someone else is not a stolen NFT report. Only a verified owner dispute or other corroborating evidence should create a review case.</div>
+        <strong>Mock Scan History · {scanRegister.length} events</strong>
+        {scanRegister.length===0?<p>No simulated scans recorded.</p>:<ol className="sw-scan-entries">{scanRegister.map(event=><li key={event.sequence}><span>#{event.sequence} · {event.subject}</span><strong>{event.outcome==="demo_owner_confirmed"?"Owner confirmed (demo)":"Valid NFT · Not owner (demo)"}</strong></li>)}</ol>}
+       </div>
        <Button secondary onClick={reset}>Reset Entire Setup</Button>
       </div>}
      {error&&<p className="sw-error" role="alert">{error}</p>}
