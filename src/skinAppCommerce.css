@@ -21,3 +21,8 @@
 .sw-market-check input{margin-top:3px}
 .sw-market-msg{padding:11px;border:1px solid #7896b9;font-size:12px;line-height:1.5}
 .sw-market-back{background:transparent;color:#d9e8f8}
+
+.sw-market-form select{width:100%;min-width:0;box-sizing:border-box;padding:11px;border:1px solid #617a98;background:#122135;color:#f4f8ff}
+.sw-market-item .sw-market-msg{display:grid;gap:6px}
+.sw-market-item .sw-market-msg p{margin:0}
+.sw-market-item .sw-market-tabs button{min-width:105px}
