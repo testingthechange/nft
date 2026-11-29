@@ -51,8 +51,27 @@ export function submitDemoBid(listing,amount,sequence){
  const value=priceListing(amount);
  if(!Number.isSafeInteger(sequence)||sequence<1)throw Error("INVALID_BID_SEQUENCE");
  return {id:"DEMO-BID-"+String(sequence).padStart(4,"0"),listingId:listing.id,
-  seller:"SYNTHETIC_SELLER",buyer:"SYNTHETIC_BUYER",
+  seller:listing.seller,buyer:"SYNTHETIC_BUYER",
   offerCents:value.askCents,estimatedBuyerTotalCents:value.buyerCents,
   estimatedFeeCents:value.feeCents,status:"pending_seller_response_demo",
   backendWrite:"not_performed",payment:"none",transfer:"none"};
+}
+
+export function makeDemoSellerOfferNotice(bid,listing){
+ if(!bid||!listing||bid.listingId!==listing.id||bid.seller!==listing.seller)
+  throw Error("DEMO_OFFER_NOTICE_MISMATCH");
+ return {
+  id:"DEMO-INBOX-"+bid.id,listingId:listing.id,bidId:bid.id,
+  recipient:listing.seller,channel:"in_app_and_email_preview",
+  title:"New offer received for your NFT slab",
+  card:listing.title,offerCents:bid.offerCents,
+  previewStatus:"email_not_sent",read:false,
+  status:"seller_response_requested_demo",
+  explanatoryText:"Review your buyer's offer in the Skin App. No payment or NFT transfer has occurred."
+ };
+}
+export function respondToDemoBid(bid,decision){
+ if(!bid||bid.status!=="pending_seller_response_demo"||
+    !["accepted","declined"].includes(decision))throw Error("INVALID_DEMO_BID_RESPONSE");
+ return {...bid,status:decision+"_by_seller_demo",payment:"none",transfer:"none"};
 }
