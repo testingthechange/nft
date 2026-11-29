@@ -21,7 +21,7 @@ const RETURN = "nft.verified-return-json";
 const BURN = "future.pipeline-2";
 
 export const NFT_GATHERING_BOARD_GROUPS = Object.freeze([
-  "registration", "albumRarity", "polygon", "provenance",
+  "registration", "customer", "albumRarity", "polygon", "provenance",
   "albumArtwork", "albumCoverStamps", "returnToThirdParty", "futureBurnJingleCards",
 ]);
 
@@ -70,6 +70,10 @@ export function buildNftGatheringBoard({ verifiedRegistration = null, mockRegist
     }),
     groups: Object.freeze({
       registration,
+      customer: group({
+        clerkUserId: slot(REGISTRATION, "nft.Owners_Accounts", verified ? r.customer?.clerk_user_id : null),
+        clerkIssuer: slot(REGISTRATION, "nft.Owners_Accounts", verified ? r.customer?.clerk_issuer : null),
+      }),
       albumRarity: group({
         character: slot(RARITY, "nft.album-assembly+thirdparty.myCollection"),
         tier: slot(RARITY, "nft.album-assembly+thirdparty.myCollection"),
