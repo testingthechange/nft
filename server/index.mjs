@@ -557,7 +557,16 @@ createServer(async (req, res) => {
       // Separate opt-in write boundary; inspection always stays read-only.
       if(req.method!=='POST'){json(res,405,{ok:false,error:'method_not_allowed'});return;}
       if(process.env.AJINE_CUSTOMER_REGISTRY_WRITE_ENABLED!=='true'){json(res,503,{ok:false,error:'customer_registry_write_disabled'});return;}
-      if(!authorized(req)){json(res,401,{ok:false,error:'unauthorized'});return;}
+      // Independent delivery capability: the read-only preview token cannot write.
+      const writeToken=process.env.AJINE_CUSTOMER_REGISTRY_DELIVERY_TOKEN;
+      const supplied=String(req.headers.authorization||'');
+      const received=Buffer.from(supplied.startsWith('Bearer ')?supplied.slice(7):'');
+      const expected=Buffer.from(writeToken||'');
+      if(!writeToken||writeToken.length<32||writeToken===PREVIEW_TOKEN||
+         !supplied.startsWith('Bearer ')||received.length!==expected.length||
+         !timingSafeEqual(received,expected)){
+        json(res,401,{ok:false,error:'unauthorized'});return;
+      }
       let body;
       try{body=await readJson(req);}catch(error){json(res,error.http||400,{ok:false,error:error.message});return;}
       const result=validateConfirmedRegistrationJson(body);
