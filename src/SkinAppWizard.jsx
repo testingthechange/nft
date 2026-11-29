@@ -18,9 +18,30 @@ export default function SkinAppWizard(){
  const [device,setDevice]=useState("My phone");
  const [error,setError]=useState("");
  const [scannerId,setScannerId]=useState("");
- const [scannerResult,setScannerResult]=useState("");
- const reset=()=>{setStep(0);setFirstName("");setLastName("");setEnableBiometric(false);setMethod("email");setCode("");setDevice("My phone");setScannerId("");setScannerResult("");setError("");};
+ const [scannerResult,setScannerResult]=useState(null);
+ const [scanBusy,setScanBusy]=useState(false);
+ const reset=()=>{setStep(0);setFirstName("");setLastName("");setEnableBiometric(false);setMethod("email");setCode("");setDevice("My phone");setScannerId("");setScannerResult(null);setScanBusy(false);setError("");};
  const next=n=>{setStep(n);setError("");};
+ async function checkNft(raw){
+  if(scanBusy)return;
+  const id=raw.trim();
+  if(!id){setScannerResult({title:"NFT identifier required",detail:"Enter a QR link or contract address and token ID."});return;}
+  setScanBusy(true);setScannerResult(null);
+  try{
+   const r=await fetch("https://ajine-nft-api.onrender.com/api/public/nft/scan-validate?id="+encodeURIComponent(id),{
+    credentials:"omit",cache:"no-store",signal:AbortSignal.timeout(14000)});
+   const data=await r.json();
+   if(!r.ok||data?.ok!==true)throw Error("UNAVAILABLE");
+   if(data.found===false){
+    setScannerResult({title:"NFT not found",detail:"No matching NFT is recorded in the AJINE registry."});
+   }else if(data.found===true&&data.assetType==="nft"&&data.registryVerified===true&&data.chainVerified===false){
+    const message=data.status==="burn_record_confirmed"?"Burn recorded":data.status==="burn_record_pending"?"Burn pending":data.status==="mint_recorded"?"Mint recorded":"NFT registry record";
+    setScannerResult({title:message,detail:"Copy: "+data.copyNumber+" · Token: "+data.tokenId+" · Polygon Amoy. "+data.message+"; current ownership has not been independently verified."});
+   }else throw Error("INVALID_CONTRACT");
+  }catch{
+   setScannerResult({title:"NFT validation unavailable",detail:"The NFT registry could not complete this check. The scan is not verified."});
+  }finally{setScanBusy(false);}
+ }
  function lookup(e){
   e.preventDefault();
   const normalized=s=>s.trim().replace(/\s+/g," ").toLowerCase();
@@ -48,26 +69,26 @@ export default function SkinAppWizard(){
      {step===4&&<div className="sw-form sw-done"><div className="sw-check">✓</div><small>05 / DEMO COMPLETE</small><h2>Your AJINE app is ready.</h2><p>In production, verified ownership would unlock only the customer's authorized collection.</p><div className="sw-summary"><small>CUSTOMER ID</small><b>AJINE-CUSTOMER-DEMO-001</b><small>DEMO DEVICE</small><b>{device}</b><small>BIOMETRIC LOGIN</small><b>{enableBiometric?"Preference selected · Not activated":"Skipped · Can enable later"}</b><small>COLLECTION</small><b>Preview only · No live assets</b></div><Button onClick={()=>next(5)}>Complete Setup → Open Scanner</Button><Button secondary onClick={reset}>Reset Setup</Button></div>}
      {step===5&&<div className="sw-form sw-scanner-page">
        <small>AJINE SKIN APP / SCANNER MOCK</small>
-       <h2>Scan. Verify. Discover.</h2>
-       <p>Welcome to your mock AJINE scanner. Explore how a collectible QR scan or identification lookup will work in the app.</p>
-       <div className="sw-camera" role="img" aria-label="Simulated QR code camera view. No camera is active.">
-        <div className="sw-camera-frame"><span className="sw-corner-mark">⌗</span><span>QR SCANNER PREVIEW</span><small>CAMERA OFF · MOCK ONLY</small></div>
+       <h2>Scan NFT. Validate NFT.</h2>
+       <p>Read-only NFT registration and burn status validation. Registry results are not independent Polygon ownership verification.</p>
+       <div className="sw-camera" role="img" aria-label="NFT QR camera visual preview. No camera is active.">
+        <div className="sw-camera-frame"><span className="sw-corner-mark">⌗</span><span>NFT QR SCANNER</span><small>CAMERA OFF · MANUAL QR LINK ENTRY</small></div>
        </div>
-       <Button onClick={()=>setScannerResult("Camera is not connected in this mock. Live QR scanning will be added to the Skin App.")}>Scan QR Code (Demo)</Button>
-       <div className="sw-scanner-divider">OR ENTER A COLLECTIBLE ID</div>
-       <form className="sw-form" onSubmit={e=>{e.preventDefault();setScannerResult(scannerId.trim()?"Demo lookup only. No registry was queried and no ownership was verified.":"Enter an ID to try the mock lookup.");}}>
-        <label htmlFor="sw-collectible">Collectible identification number</label>
-        <input id="sw-collectible" value={scannerId} onChange={e=>{setScannerId(e.target.value);setScannerResult("");}} maxLength={90} placeholder="Enter collectible ID"/>
-        <Button type="submit">Look Up ID →</Button>
+       <Button onClick={()=>setScannerResult({title:"Camera is a mock",detail:"Enter the NFT QR link below to run real, read-only registry validation. Camera scanning will be added later."})}>Scan QR Code (Preview)</Button>
+       <div className="sw-scanner-divider">ENTER NFT QR LINK OR CONTRACT:TOKEN</div>
+       <form className="sw-form" onSubmit={e=>{e.preventDefault();void checkNft(scannerId);}}>
+        <label htmlFor="sw-collectible">NFT contract and token ID, or AJINE QR URL</label>
+        <input id="sw-collectible" value={scannerId} onChange={e=>{setScannerId(e.target.value);setScannerResult(null);}} maxLength={1024} placeholder="0xContract:TokenID or AJINE QR link"/>
+        <Button type="submit" disabled={scanBusy}>{scanBusy?"Validating…":"Validate NFT →"}</Button>
        </form>
-       {scannerResult&&<p className="sw-scanner-result" role="status">{scannerResult}</p>}
+       {scannerResult&&<div className="sw-scanner-result" role="status"><strong>{scannerResult.title}</strong><p>{scannerResult.detail}</p></div>}
        <Button secondary onClick={reset}>Reset Entire Setup</Button>
       </div>}
      {error&&<p className="sw-error" role="alert">{error}</p>}
     </div><div className="sw-phone-foot">● &nbsp; SECURE IDENTITY · PROVENANCE</div>
    </div>
-   <aside className="sw-sidebar"><div className="sw-steps">{STEPS.map((title,i)=><div className={"sw-step "+(i===step?"current":i<step?"complete":"")} key={title}><span>{i<step?"✓":String(i+1).padStart(2,"0")}</span><div><b>{title}</b><small>{["Mock name lookup","Confirm possible match","Email or SMS code","Device setup · Optional biometrics","Complete setup and open scanner","Mock QR and collectible ID lookup"][i]}</small></div></div>)}</div><div className="sw-panel"><small className="section-label">REAL INTEGRATION / LATER</small><h3>Independent identity, shared provenance.</h3><p>Third Party registration is already delivered through NFT Gathering to the encrypted AJINE Customer Registry. The future app will have its own login and link to that permanent customer ID.</p><p><b>Not yet connected:</b> encrypted name/contact lookup, AJINE Resend verification email, SMS provider, and device-bound login.</p></div><div className="sw-actions">{step>0&&step<4&&<Button secondary onClick={()=>next(step-1)}>← Back</Button>}<Button secondary onClick={reset}>Reset wizard</Button></div></aside>
+   <aside className="sw-sidebar"><div className="sw-steps">{STEPS.map((title,i)=><div className={"sw-step "+(i===step?"current":i<step?"complete":"")} key={title}><span>{i<step?"✓":String(i+1).padStart(2,"0")}</span><div><b>{title}</b><small>{["Mock name lookup","Confirm possible match","Email or SMS code","Device setup · Optional biometrics","Complete setup and open scanner","NFT-only registry validation"][i]}</small></div></div>)}</div><div className="sw-panel"><small className="section-label">REAL INTEGRATION / LATER</small><h3>Independent identity, shared provenance.</h3><p>Third Party registration is already delivered through NFT Gathering to the encrypted AJINE Customer Registry. The future app will have its own login and link to that permanent customer ID.</p><p><b>Not yet connected:</b> encrypted name/contact lookup, AJINE Resend verification email, SMS provider, and device-bound login.</p></div><div className="sw-actions">{step>0&&step<4&&<Button secondary onClick={()=>next(step-1)}>← Back</Button>}<Button secondary onClick={reset}>Reset wizard</Button></div></aside>
   </div>
-  <p className="sw-disclaimer">MOCK ONLY — No private customer records are read, no login is granted, no verification message is delivered, and no data is persisted. Never enter real personal information in this demo.</p>
+  <p className="sw-disclaimer">SETUP MOCK — No real customer login occurs. NFT scanner ID lookup reads NFT registry status but does not verify current ownership or live Polygon transactions. No private owner information is shown.</p>
  </section>;
 }
