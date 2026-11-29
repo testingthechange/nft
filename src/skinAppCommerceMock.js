@@ -6,7 +6,7 @@ export function priceListing(amount){
  if(!Number.isFinite(usd)||usd<=0||Math.abs(Math.round(usd*100)-usd*100)>1e-6)throw Error("INVALID_ASKING_PRICE");
  const askCents=Math.round(usd*100);
  if(askCents<30000)return {tier:"seller_direct",askCents,feeCents:0,buyerCents:askCents,salesReview:false};
- if(askCents<=70000)return {tier:"buyer_service_fee",askCents,feeCents:2500,buyerCents:askCents+2500,salesReview:false};
+ if(askCents<70000)return {tier:"buyer_service_fee",askCents,feeCents:2500,buyerCents:askCents+2500,salesReview:false};
  const feeCents=Math.round(askCents*DEMO_STAFF_COMMISSION_BPS/10000);
  return {tier:"sales_team_commission",askCents,feeCents,buyerCents:askCents+feeCents,salesReview:true};
 }
@@ -74,4 +74,26 @@ export function respondToDemoBid(bid,decision){
  if(!bid||bid.status!=="pending_seller_response_demo"||
     !["accepted","declined"].includes(decision))throw Error("INVALID_DEMO_BID_RESPONSE");
  return {...bid,status:decision+"_by_seller_demo",payment:"none",transfer:"none"};
+}
+
+export function makeDemoSellerAcceptance(bid,{contactMethod,contactValue,confirmed}={}){
+ if(!bid||bid.status!=="accepted_by_seller_demo"||confirmed!==true)
+  throw Error("SELLER_ACCEPTANCE_CONFIRMATION_REQUIRED");
+ if(!["email","text"].includes(contactMethod))throw Error("CONTACT_METHOD_REQUIRED");
+ const value=String(contactValue||"").trim();
+ if(contactMethod==="email"&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))throw Error("INVALID_CONTACT");
+ if(contactMethod==="text"&&!/^\+?[0-9() .-]{7,22}$/.test(value))throw Error("INVALID_CONTACT");
+ const quote=priceListing(bid.offerCents/100);
+ const route=quote.tier==="seller_direct"?"free_direct_contact":
+   quote.tier==="buyer_service_fee"?"stripe_standard_25_fee":"stripe_staff_22_percent";
+ return {
+  bidId:bid.id,method:contactMethod,contact:value,consent:true,
+  route,amountCents:quote.buyerCents,feeCents:quote.feeCents,
+  status:route==="free_direct_contact"?"buyer_contact_preview_ready":"stripe_checkout_preview_pending",
+  paymentStatus:"not_started",contactDelivery:"preview_not_sent",
+  backendWrite:"not_performed",
+  // No actual Stripe account has been provisioned for this flow.
+  stripeAccount:route==="stripe_staff_22_percent"?"STAFF_COMMISSION_ACCOUNT_NOT_CONFIGURED":
+   route==="stripe_standard_25_fee"?"STANDARD_MARKETPLACE_ACCOUNT_NOT_CONFIGURED":null
+ };
 }
