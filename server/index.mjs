@@ -572,8 +572,10 @@ createServer(async (req, res) => {
           [field, {status:entry.status, destination:entry.destination}])
       ) : null;
       const allLanded = board && Object.values(landing).every(entry => entry.status === "ready");
+      const customerLanded = Boolean(board && Object.values(board.groups.customer).every(entry => entry.status === "ready"));
+      if(customerLanded) console.info("AJINE_CUSTOMER_GATHERING_PASS", JSON.stringify({slots:2,stored:false}));
       json(res, result.ok ? 200 : 422, result.ok
-        ? {ok:true, schema_version:1, validated:true,
+        ? {ok:true, schema_version:1, validated:true, customer_slots_landed:customerLanded,
           pipeline:"pipeline_1", gathering_board_version:board.version,
           gathering_board_mode:board.mode,
           registration_slots:landing, all_six_slots_landed:allLanded,
