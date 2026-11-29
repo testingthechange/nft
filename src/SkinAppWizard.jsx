@@ -1,5 +1,6 @@
 import React, {useState} from "react";
 import "./skinAppWizard.css";
+import {MOCK_NFT,simulateMockNftScan} from "./skinAppMockFlow.js";
 
 // Local UI rehearsal only. No customer lookup, OTP sending, or stored device identity.
 const DEMO_NAME = "Alex Morgan";
@@ -48,22 +49,22 @@ export default function SkinAppWizard(){
  }
  function simulateRegisteredScan(){
   // Demonstration only: NO authenticated AJINE user, Polygon ownership evidence, or NFC proof.
+  const simulated=simulateMockNftScan(scanScenario,scanRegister.length+1,scanAlertEnabled);
   const simulatedOwner=scanScenario==="owner";
-  const outcome=simulatedOwner?"demo_owner_confirmed":"demo_valid_nft_other_owner";
-  const event={sequence:scanRegister.length+1,subject:"Synthetic NFT slab",outcome,
-    scanner:"Demo person (not identified)",source:"QR / NFC simulation"};
+  const event={...simulated.event,sequence:scanRegister.length+1,subject:MOCK_NFT.slabReference,
+    outcome:simulated.event.result,scanner:"Synthetic scenario",source:"NFC placeholder"};
   setScanRegister(prev=>[event,...prev].slice(0,20));
-  if(!simulatedOwner&&scanAlertEnabled){
+  if(simulated.notification){
    setOwnerAlerts(prev=>[{sequence:event.sequence,subject:"Synthetic NFT slab",
-    title:"Demo security notice: Your NFT was scanned by another device",
-    reason:"A different device scanned this slab. We notify you for transparency, so you can recognize unexpected activity and check your NFT. Scanning is not a transfer and does not mean theft.",
+    title:simulated.notification.title,
+    reason:simulated.notification.reason,
     detail:"No real owner, scanner identity, device, location, or NFT has been identified. This is a simulated notification."},...prev].slice(0,20));
   }
   setScannerResult({
-   title:simulatedOwner?"DEMO: Owner confirmed":"DEMO: Valid NFT · Not your ownership",
+   title:simulatedOwner?"DEMO: Owner confirmed":scanScenario==="other"?"DEMO: Valid NFT · Not your ownership":"DEMO: Verification incomplete",
    detail:simulatedOwner?
     "Simulated authenticated customer matches the simulated blockchain owner. No real owner, blockchain or chip verification occurred.":
-    "Simulated NFT is valid but the scanning person is not the registered owner. This is not evidence of theft."
+    scanScenario==="other"?"Simulated NFT is valid but the scanning person is not the registered owner. This is not evidence of theft.":"Ownership could not be confirmed in this synthetic scenario. No confirmation issued."
   });
  }
  function lookup(e){
@@ -107,13 +108,13 @@ export default function SkinAppWizard(){
        </form>
        {scannerResult&&<div className="sw-scanner-result" role="status"><strong>{scannerResult.title}</strong><p>{scannerResult.detail}</p></div>}
        <div className="sw-scan-register">
-        <strong>Scan Register · Test scenarios</strong>
+        <strong>Scan Register · Synthetic NFT data flow</strong><p>Fixture: {MOCK_NFT.copyNumber} · Token {MOCK_NFT.tokenId} · Exported, not burned · NFC chip unprovisioned</p>
         <p>Choose a synthetic person and record a simulated scan result. Real customer identity is not connected.</p>
         <div className="sw-methods">
          <button type="button" className={scanScenario==="owner"?"selected":""} aria-pressed={scanScenario==="owner"} onClick={()=>setScanScenario("owner")}>Owner<small>Simulated match</small></button>
-         <button type="button" className={scanScenario==="other"?"selected":""} aria-pressed={scanScenario==="other"} onClick={()=>setScanScenario("other")}>Someone else<small>Simulated non-owner</small></button>
+         <button type="button" className={scanScenario==="other"?"selected":""} aria-pressed={scanScenario==="other"} onClick={()=>setScanScenario("other")}>Someone else<small>Simulated non-owner</small></button><button type="button" className={scanScenario==="incomplete"?"selected":""} aria-pressed={scanScenario==="incomplete"} onClick={()=>setScanScenario("incomplete")}>Incomplete<small>No confirmation</small></button>
         </div>
-        <Button onClick={simulateRegisteredScan}>Simulate Scan → Record Result</Button>
+        <Button onClick={simulateRegisteredScan}>Simulate NFC → Record Result</Button>
         <div className="sw-note">An alert is for awareness and deterrence, not an accusation. It does not imply a transfer or theft. Live notifications require verified ownership and an authenticated app session.</div>
         <label className="sw-biometric"><input type="checkbox" checked={scanAlertEnabled} onChange={e=>setScanAlertEnabled(e.target.checked)}/><span>Notify the owner when another device scans their NFT (demo)</span></label>
         <strong>Owner Security Notifications · {ownerAlerts.length}</strong>
@@ -123,7 +124,7 @@ export default function SkinAppWizard(){
            <p>{alert.reason}</p><small>{alert.detail}</small>
          </div>)}</div>}
         <strong>Mock Scan History · {scanRegister.length} events</strong>
-        {scanRegister.length===0?<p>No simulated scans recorded.</p>:<ol className="sw-scan-entries">{scanRegister.map(event=><li key={event.sequence}><span>#{event.sequence} · {event.subject}</span><strong>{event.outcome==="demo_owner_confirmed"?"Owner confirmed (demo)":"Valid NFT · Not owner (demo)"}</strong></li>)}</ol>}
+        {scanRegister.length===0?<p>No simulated scans recorded.</p>:<ol className="sw-scan-entries">{scanRegister.map(event=><li key={event.sequence}><span>#{event.sequence} · {event.subject}</span><strong>{event.outcome==="demo_owner_confirmed"?"Owner confirmed (demo)":event.outcome==="demo_valid_nft_not_owner"?"Valid NFT · Not owner (demo)":"Verification incomplete (demo)"}</strong></li>)}</ol>}
        </div>
        <Button secondary onClick={reset}>Reset Entire Setup</Button>
       </div>}
