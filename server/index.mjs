@@ -14,6 +14,7 @@ import { readCommercialPreprintRegistration } from './nftCommercialPreprintEvide
 import { previewRegistration } from './registrationPreview.mjs';
 import { MOCK_JSON_PATH, inspectMockJson } from './mockRegistrationJson.mjs';
 import { buildNftGatheringBoard } from './nftGatheringBoard.mjs';
+import {validatePublicJingle} from './publicScannerValidation.mjs';
 import { validateConfirmedRegistrationJson } from './confirmedRegistrationContract.mjs';
 import { BETA_SIGNAL_PATH, betaSignalCors, validateBetaSignal, completeBetaRegistrationPreview } from './betaRegistrationSignal.mjs';
 import { createServer } from 'node:http';
@@ -669,6 +670,27 @@ createServer(async (req, res) => {
     if (req.method !== 'GET') {
       res.writeHead(405, { Allow: 'GET' });
       res.end();
+      return;
+    }
+    if(path==='/api/public/scanner/validate'){
+      const origin=String(req.headers.origin||'');
+      const allowed=['https://ajinenft.online','https://www.ajinenft.online',
+        'https://ajinenft-web.onrender.com','https://nft-h8lv.onrender.com'];
+      if(origin&&allowed.includes(origin)){
+        res.setHeader('Access-Control-Allow-Origin',origin);
+        res.setHeader('Vary','Origin');
+      }
+      if(origin&&!allowed.includes(origin)){
+        json(res,403,{ok:false,error:'origin_not_allowed'});return;
+      }
+      const input=new URL(req.url,'http://localhost').searchParams.get('id');
+      try{
+        const receipt=await validatePublicJingle(input);
+        json(res,receipt.ok?200:422,receipt);
+      }catch{
+        console.warn('AJINE_PUBLIC_SCANNER_HELD');
+        json(res,503,{ok:false,error:'registry_validation_unavailable'});
+      }
       return;
     }
     if (path === '/healthz') {
