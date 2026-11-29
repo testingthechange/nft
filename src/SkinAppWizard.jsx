@@ -1,11 +1,12 @@
 import React, {useState} from "react";
 import "./skinAppWizard.css";
+import SkinAppCommerce from "./SkinAppCommerce.jsx";
 import {MOCK_NFT,simulateMockNftScan} from "./skinAppMockFlow.js";
 
 // Local UI rehearsal only. No customer lookup, OTP sending, or stored device identity.
 const DEMO_NAME = "Alex Morgan";
 const DEMO_CODE = "482915";
-const STEPS = ["Find account", "Confirm account", "Verify contact", "Authorize device", "Complete", "Scanner"];
+const STEPS = ["Find account", "Confirm account", "Verify contact", "Authorize device", "Complete", "Scanner", "Buy & Sell"];
 const Button = ({children,onClick,secondary=false,disabled=false,type="button"}) =>
   <button type={type} className={"sw-button"+(secondary?" sw-secondary":"")} onClick={onClick} disabled={disabled}>{children}</button>;
 
@@ -85,7 +86,7 @@ export default function SkinAppWizard(){
   <div className="sw-intro"><div><h1>Every identity<br/>has a <em>story.</em></h1><p>Test the future Skin App onboarding journey on this website. This demo uses an invented customer, simulated messages, optional biometric setup, and an unregistered device.</p></div><div className="sw-sample"><small>TEST CUSTOMER</small><strong>{DEMO_NAME}</strong><p>Enter this name to simulate an existing registration. Any other name shows the unmatched state.</p><small>Not connected to live Directus or Resend</small></div></div>
   <div className="sw-layout">
    <div className="sw-phone"><div className="sw-notch"/><div className="sw-phone-heading"><span className="sw-mark">A</span><b>AJINE</b><small>SKIN APP · PREVIEW</small></div>
-    <div className="sw-progress"><span>{step===5?"SKIN APP / SCANNER":"SETUP STEP "+(step+1)+" OF 5"}</span><div><i style={{width:step===5?"100%":(step+1)*20+"%"}}/></div></div>
+    <div className="sw-progress"><span>{step===6?"SKIN APP / BUY & SELL":step===5?"SKIN APP / SCANNER":"SETUP STEP "+(step+1)+" OF 5"}</span><div><i style={{width:step>=5?"100%":(step+1)*20+"%"}}/></div></div>
     <div className="sw-content" aria-live="polite">
      {step===0&&<form onSubmit={lookup} className="sw-form"><small>01 / FIND ACCOUNT</small><h2>Let's find your registration.</h2><p>Enter the name used on the Third Party website. A name is only a lookup hint, not proof of identity.</p><label htmlFor="sw-first-name">First Name</label><input id="sw-first-name" value={firstName} maxLength={50} autoComplete="given-name" onChange={e=>{setFirstName(e.target.value);setError("");}} placeholder="First name"/><label htmlFor="sw-last-name">Last Name</label><input id="sw-last-name" value={lastName} maxLength={50} autoComplete="family-name" onChange={e=>{setLastName(e.target.value);setError("");}} placeholder="Last name"/><Button type="submit">Find my account →</Button></form>}
      {step===1&&<div className="sw-form"><small>02 / ACCOUNT MATCH</small><h2>Is this your registration?</h2><p>In production, a possible match requires private verification before access.</p><div className="sw-match"><span>AM</span><div><b>{DEMO_NAME}</b><small>Potential match · not authenticated</small></div></div><Button onClick={()=>next(2)}>Yes, it's me →</Button><Button secondary onClick={()=>next(0)}>No, re-enter name</Button></div>}
@@ -126,12 +127,14 @@ export default function SkinAppWizard(){
         <strong>Mock Scan History · {scanRegister.length} events</strong>
         {scanRegister.length===0?<p>No simulated scans recorded.</p>:<ol className="sw-scan-entries">{scanRegister.map(event=><li key={event.sequence}><span>#{event.sequence} · {event.subject}</span><strong>{event.outcome==="demo_owner_confirmed"?"Owner confirmed (demo)":event.outcome==="demo_valid_nft_not_owner"?"Valid NFT · Not owner (demo)":"Verification incomplete (demo)"}</strong></li>)}</ol>}
        </div>
+       <Button onClick={()=>next(6)}>Buy & Sell NFT Slabs →</Button>
        <Button secondary onClick={reset}>Reset Entire Setup</Button>
       </div>}
+     {step===6&&<SkinAppCommerce onBack={()=>next(5)}/>}
      {error&&<p className="sw-error" role="alert">{error}</p>}
     </div><div className="sw-phone-foot">● &nbsp; SECURE IDENTITY · PROVENANCE</div>
    </div>
-   <aside className="sw-sidebar"><div className="sw-steps">{STEPS.map((title,i)=><div className={"sw-step "+(i===step?"current":i<step?"complete":"")} key={title}><span>{i<step?"✓":String(i+1).padStart(2,"0")}</span><div><b>{title}</b><small>{["Mock name lookup","Confirm possible match","Email or SMS code","Device setup · Optional biometrics","Complete setup and open scanner","NFT-only registry validation"][i]}</small></div></div>)}</div><div className="sw-panel"><small className="section-label">REAL INTEGRATION / LATER</small><h3>Independent identity, shared provenance.</h3><p>Third Party registration is already delivered through NFT Gathering to the encrypted AJINE Customer Registry. The future app will have its own login and link to that permanent customer ID.</p><p><b>Not yet connected:</b> encrypted name/contact lookup, AJINE Resend verification email, SMS provider, and device-bound login.</p></div><div className="sw-actions">{step>0&&step<4&&<Button secondary onClick={()=>next(step-1)}>← Back</Button>}<Button secondary onClick={reset}>Reset wizard</Button></div></aside>
+   <aside className="sw-sidebar"><div className="sw-steps">{STEPS.map((title,i)=><div className={"sw-step "+(i===step?"current":i<step?"complete":"")} key={title}><span>{i<step?"✓":String(i+1).padStart(2,"0")}</span><div><b>{title}</b><small>{["Mock name lookup","Confirm possible match","Email or SMS code","Device setup · Optional biometrics","Complete setup and open scanner","NFT-only registry validation","Mock Buy & Sell workflows"][i]}</small></div></div>)}</div><div className="sw-panel"><small className="section-label">REAL INTEGRATION / LATER</small><h3>Independent identity, shared provenance.</h3><p>Third Party registration is already delivered through NFT Gathering to the encrypted AJINE Customer Registry. The future app will have its own login and link to that permanent customer ID.</p><p><b>Not yet connected:</b> encrypted name/contact lookup, AJINE Resend verification email, SMS provider, and device-bound login.</p></div><div className="sw-actions">{step>0&&step<4&&<Button secondary onClick={()=>next(step-1)}>← Back</Button>}<Button secondary onClick={reset}>Reset wizard</Button></div></aside>
   </div>
   <p className="sw-disclaimer">SETUP MOCK — No real customer login occurs. NFT scanner ID lookup reads NFT registry status but does not verify current ownership or live Polygon transactions. No private owner information is shown.</p>
  </section>;
