@@ -1,3 +1,4 @@
+import {validateNftScan} from './publicNftScanner.mjs';
 import { timingSafeEqual } from 'node:crypto';
 import { registerEncryptedCustomer } from './encryptedCustomerRegistration.mjs';
 import { runFirstBetaMint, recoverFirstBetaReturn , recoverVerifiedBetaReturn} from './nftBetaMintExecution.mjs';
@@ -669,6 +670,25 @@ createServer(async (req, res) => {
     if (req.method !== 'GET') {
       res.writeHead(405, { Allow: 'GET' });
       res.end();
+      return;
+    }
+    if(path==='/api/public/nft/scan-validate'){
+      res.setHeader('Cache-Control','no-store');
+      const origin=String(req.headers.origin||'');
+      const origins=['https://ajinenft.online','https://www.ajinenft.online',
+        'https://ajinenft-web.onrender.com','https://nft-h8lv.onrender.com'];
+      if(origin&&origins.includes(origin)){
+        res.setHeader('Access-Control-Allow-Origin',origin);
+        res.setHeader('Vary','Origin');
+      }else if(origin){json(res,403,{ok:false,error:'origin_not_allowed'});return;}
+      try{
+        const value=new URL(req.url,'http://localhost').searchParams.get('id');
+        const result=await validateNftScan(value);
+        json(res,result.ok?200:422,result);
+      }catch{
+        console.warn('AJINE_PUBLIC_NFT_SCANNER_HELD');
+        json(res,503,{ok:false,error:'validation_unavailable'});
+      }
       return;
     }
     if (path === '/healthz') {
