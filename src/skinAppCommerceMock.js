@@ -3,7 +3,7 @@
 export const DEMO_STAFF_COMMISSION_BPS=2200;
 export function priceListing(amount){
  const usd=Number(amount);
- if(!Number.isFinite(usd)||usd<=0||Math.round(usd*100)!==usd*100)throw Error("INVALID_ASKING_PRICE");
+ if(!Number.isFinite(usd)||usd<=0||Math.abs(Math.round(usd*100)-usd*100)>1e-6)throw Error("INVALID_ASKING_PRICE");
  const askCents=Math.round(usd*100);
  if(askCents<30000)return {tier:"seller_direct",askCents,feeCents:0,buyerCents:askCents,salesReview:false};
  if(askCents<=70000)return {tier:"buyer_service_fee",askCents,feeCents:2500,buyerCents:askCents+2500,salesReview:false};
