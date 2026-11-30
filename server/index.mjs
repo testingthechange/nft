@@ -1,4 +1,5 @@
 import {readDropIntake} from "./arenaDropIntake.mjs";
+import {startArenaScheduledManufacturing} from "./arenaScheduledManufacturing.mjs";
 import {syncCampaign} from './arenaCampaignSync.mjs';
 import { readArenaCampaign } from './arenaCampaignRead.mjs';
 import {validateNftScan} from './publicNftScanner.mjs';
@@ -867,6 +868,7 @@ createServer(async (req, res) => {
   }
 }).listen(PORT, '0.0.0.0', () => {
   console.log('AJINE NFT API listening on port ' + PORT);
+  startArenaScheduledManufacturing();
   // Explicit operator-triggered recovery; no HTTP exposure or burn execution.
   if(process.env.AJINE_JINGLE_REGISTRATION_RESERVATION_ID){
     import('./pipeline2JingleRegistration.mjs')
