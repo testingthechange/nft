@@ -1,0 +1,12 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {advanceCampaign} from "../server/campaignPoolPolicy.mjs";
+const c={advertised_maximum:5000,campaign_ceiling:5000,initial_pool_size:500,current_pool_size:2500,expansion_increment:500,expansion_enabled:true,edition_locked:false};
+const counts={paid:2400,reserved:0,highestCommittedSlot:2500};
+test("lower ceiling",()=>assert.equal(advanceCampaign(c,{...counts,requestedCeiling:2500}).campaign_ceiling,2500));
+test("protect committed slots",()=>assert.throws(()=>advanceCampaign(c,{...counts,requestedCeiling:2499})));
+test("protect advertised maximum",()=>assert.throws(()=>advanceCampaign(c,{...counts,requestedCeiling:5001})));
+test("expand on full pool",()=>assert.equal(advanceCampaign(c,{paid:2500,reserved:0,highestCommittedSlot:2500,expand:true}).current_pool_size,3000));
+test("lock at paid sellout",()=>assert.equal(advanceCampaign(c,{paid:2500,reserved:0,highestCommittedSlot:2500,requestedCeiling:2500}).final_edition_size,2500));
+test("reservations do not lock",()=>assert.equal(advanceCampaign(c,{paid:2499,reserved:1,highestCommittedSlot:2500,requestedCeiling:2500}).edition_locked,false));
+test("locked edition cannot change",()=>assert.throws(()=>advanceCampaign({...c,edition_locked:true},counts)));

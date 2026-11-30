@@ -10,6 +10,9 @@ async function request(path, method="GET", body) {
   return (await res.json()).data;
 }
 const fields = [
+ ...["advertised_maximum","campaign_ceiling","initial_pool_size","current_pool_size","expansion_increment","final_edition_size"].map(field=>({field,type:"integer",meta:{interface:"input",readonly:["current_pool_size","final_edition_size"].includes(field)}})),
+ {field:"expansion_enabled",type:"boolean",schema:{default_value:false},meta:{interface:"boolean"}},
+ {field:"edition_locked",type:"boolean",schema:{default_value:false},meta:{interface:"boolean",readonly:true}},
  {field:"campaign_name",type:"string",meta:{required:true,interface:"input"}},
  {field:"collection_name",type:"string",meta:{required:true,interface:"input"}},
  {field:"character",type:"integer",meta:{required:true,interface:"select-dropdown-m2o",special:["m2o"]}},
