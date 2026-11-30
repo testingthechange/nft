@@ -1,3 +1,4 @@
+import { readArenaCampaign } from './arenaCampaignRead.mjs';
 import {validateNftScan} from './publicNftScanner.mjs';
 import { timingSafeEqual } from 'node:crypto';
 import { registerEncryptedCustomer } from './encryptedCustomerRegistration.mjs';
@@ -91,6 +92,13 @@ createServer(async (req, res) => {
   }
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
+    if (path === '/api/arena/campaign') {
+      if(req.method!=='GET'){json(res,405,{error:'method_not_allowed'});return;}
+      if(!authorized(req)){json(res,401,{error:'unauthorized'});return;}
+      try { json(res,200,{ok:true,campaign:await readArenaCampaign({baseUrl:DIRECTUS_URL,token:TOKEN})}); }
+      catch { json(res,503,{ok:false,error:'campaign_unavailable'}); }
+      return;
+    }
     if (path === '/beta/block-radius-copy.json' || /^\/beta\/block-radius-copy\/[1-9][0-9]*\.json$/.test(path)) {
       if (req.method !== 'GET') { json(res,405,{error:'method_not_allowed'}); return; }
       try {
