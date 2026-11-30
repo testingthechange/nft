@@ -1,4 +1,5 @@
 import {readDropIntake} from "./arenaDropIntake.mjs";
+import {readArenaOwnedCards} from "./arenaOwnedCards.mjs";
 import {startArenaScheduledManufacturing} from "./arenaScheduledManufacturing.mjs";
 import {syncCampaign} from './arenaCampaignSync.mjs';
 import { readArenaCampaign } from './arenaCampaignRead.mjs';
@@ -109,6 +110,23 @@ createServer(async (req, res) => {
         res.writeHead(200,{'Content-Type':type,'Content-Length':size,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'cross-origin'});
         res.end(Buffer.concat(chunks)); 
       } catch {json(res,404,{error:'artwork_unavailable'});}
+      return;
+    }
+    if (path === '/api/arena/internal/owned-cards') {
+      if(req.method!=='POST'){json(res,405,{ok:false,error:'method_not_allowed'});return;}
+      const expected=Buffer.from(process.env.AJINE_CAMPAIGN_SYNC_TOKEN||'');
+      const supplied=Buffer.from(String(req.headers.authorization||'').replace(/^Bearer /,''));
+      if(expected.length<32||supplied.length!==expected.length||!timingSafeEqual(expected,supplied)){
+       json(res,401,{ok:false,error:'unauthorized'});return;
+      }
+      try {
+       const data=await readJson(req);
+       const cards=await readArenaOwnedCards(data.ownerId);
+       json(res,200,{ok:true,cards});
+      }catch(e){
+       console.warn('ARENA_OWNED_CARDS_HELD',String(e.message).slice(0,60));
+       json(res,503,{ok:false,error:'owned_cards_unavailable'});
+      }
       return;
     }
     if (path === '/api/arena/internal/drop-intake') {
