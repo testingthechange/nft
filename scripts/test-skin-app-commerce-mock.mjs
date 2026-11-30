@@ -3,7 +3,8 @@ import {priceListing,createDemoListing,confirmDemoListing} from "../src/skinAppC
 const cases=[
  [299.99,"seller_direct",0,29999],
  [300,"buyer_service_fee",2500,32500],
- [700,"buyer_service_fee",2500,72500],
+ [699.99,"buyer_service_fee",2500,72499],
+ [700,"sales_team_commission",15400,85400],
  [700.01,"sales_team_commission",15400,85401],
  [1000,"sales_team_commission",22000,122000]
 ];
