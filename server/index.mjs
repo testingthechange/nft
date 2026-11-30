@@ -1,3 +1,4 @@
+import {syncCampaign} from './arenaCampaignSync.mjs';
 import { readArenaCampaign } from './arenaCampaignRead.mjs';
 import {validateNftScan} from './publicNftScanner.mjs';
 import { timingSafeEqual } from 'node:crypto';
@@ -106,6 +107,15 @@ createServer(async (req, res) => {
         res.writeHead(200,{'Content-Type':type,'Content-Length':size,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'cross-origin'});
         res.end(Buffer.concat(chunks)); 
       } catch {json(res,404,{error:'artwork_unavailable'});}
+      return;
+    }
+    if (path === '/api/arena/campaign/sync') {
+      if(req.method!=='POST'){json(res,405,{error:'method_not_allowed'});return;}
+      const expected=Buffer.from(process.env.AJINE_CAMPAIGN_SYNC_TOKEN||'');
+      const supplied=Buffer.from(String(req.headers.authorization||'').replace(/^Bearer /,''));
+      if(expected.length<32||supplied.length!==expected.length||!timingSafeEqual(expected,supplied)){json(res,401,{error:'unauthorized'});return;}
+      try{const input=await readJson(req);json(res,200,{ok:true,campaign:await syncCampaign(input)});}
+      catch(e){console.error('ARENA_CAMPAIGN_SYNC_FAILED',String(e.message).slice(0,100));json(res,503,{ok:false,error:'campaign_sync_failed'});}
       return;
     }
     if (path === '/api/arena/campaign') {
