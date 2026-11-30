@@ -14,7 +14,11 @@ try{
  const {rows}=await db.query('SELECT * FROM public."AJINE_Campaigns" WHERE id=$1 AND status=\'published\'',[id]);
  if(rows.length!==1)throw Error("CAMPAIGN_NOT_FOUND");
  const c=rows[0];
- if(c.edition_locked||c.drop_execution_id||!c.artwork||!c.collection_name||!Number.isFinite(Date.parse(c.release_at))||Date.parse(c.release_at)>Date.now())throw Error("SANDBOX_CAMPAIGN_NOT_READY");
+ if(c.edition_locked)throw Error("SANDBOX_EDITION_LOCKED");
+ if(c.drop_execution_id)throw Error("SANDBOX_PRODUCTION_EXECUTION_EXISTS");
+ if(!c.artwork||!c.collection_name)throw Error("SANDBOX_PRODUCT_MISSING");
+ if(!Number.isFinite(Date.parse(c.release_at)))throw Error("SANDBOX_RELEASE_TIME_INVALID");
+ if(Date.parse(c.release_at)>Date.now())throw Error("SANDBOX_RELEASE_NOT_DUE: "+new Date(c.release_at).toISOString());
  const result=await previewSandboxAllocation(c);
  const locked=(await db.query('SELECT * FROM public."AJINE_Campaigns" WHERE id=$1 FOR UPDATE',[id])).rows[0];
  if(!locked||locked.status!=="published"||locked.edition_locked||locked.drop_execution_id||locked.current_pool_size!==c.current_pool_size||String(locked.release_at)!==String(c.release_at)||locked.artwork!==c.artwork||locked.collection_name!==c.collection_name||locked.confirmed_paid_quantity!==result.paid||locked.reserved_quantity!==0)throw Error("CAMPAIGN_CHANGED");
