@@ -92,6 +92,22 @@ createServer(async (req, res) => {
   }
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
+    if (path === '/api/arena/campaign/artwork') {
+      if(req.method!=='GET'){json(res,405,{error:'method_not_allowed'});return;}
+      try {
+        const campaign=await readArenaCampaign({baseUrl:DIRECTUS_URL,token:TOKEN});
+        if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(campaign.artwork||'')) throw Error('artwork');
+        const upstream=await fetch(new URL('/assets/'+campaign.artwork,DIRECTUS_URL),{headers:{Authorization:'Bearer '+TOKEN},redirect:'error',signal:AbortSignal.timeout(10000)});
+        const type=upstream.headers.get('content-type')?.split(';')[0];
+        const max=10*1024*1024;
+        if(!upstream.ok||!['image/jpeg','image/png','image/webp','image/gif','image/avif'].includes(type)||Number(upstream.headers.get('content-length'))>max||!upstream.body) throw Error('artwork');
+        const chunks=[];let size=0;const reader=upstream.body.getReader();
+        try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>max)throw Error('size');chunks.push(Buffer.from(value));}}finally{await reader.cancel().catch(()=>{});}
+        res.writeHead(200,{'Content-Type':type,'Content-Length':size,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'cross-origin'});
+        res.end(Buffer.concat(chunks)); 
+      } catch {json(res,404,{error:'artwork_unavailable'});}
+      return;
+    }
     if (path === '/api/arena/campaign') {
       if(req.method!=='GET'){json(res,405,{error:'method_not_allowed'});return;}
       if(!authorized(req)){json(res,401,{error:'unauthorized'});return;}
