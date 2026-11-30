@@ -1,3 +1,4 @@
+import {readDropIntake} from "./arenaDropIntake.mjs";
 import {syncCampaign} from './arenaCampaignSync.mjs';
 import { readArenaCampaign } from './arenaCampaignRead.mjs';
 import {validateNftScan} from './publicNftScanner.mjs';
@@ -107,6 +108,21 @@ createServer(async (req, res) => {
         res.writeHead(200,{'Content-Type':type,'Content-Length':size,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'cross-origin'});
         res.end(Buffer.concat(chunks)); 
       } catch {json(res,404,{error:'artwork_unavailable'});}
+      return;
+    }
+    if (path === '/api/arena/internal/drop-intake') {
+      if(req.method!=='GET'){json(res,405,{error:'method_not_allowed'});return;}
+      const expected=Buffer.from(process.env.AJINE_CAMPAIGN_SYNC_TOKEN||'');
+      const supplied=Buffer.from(String(req.headers.authorization||''));
+      const bearer=Buffer.concat([Buffer.from('Bearer '),expected]);
+      if(expected.length<32||supplied.length!==bearer.length||!timingSafeEqual(bearer,supplied)){json(res,401,{error:'unauthorized'});return;}
+      try{
+        const campaign=await readArenaCampaign({baseUrl:DIRECTUS_URL,token:TOKEN});
+        const d=await readDropIntake(campaign);
+        const result={ok:true,campaignId:d.campaignId,paid:d.paid,reserved:d.reserved,currentPoolSize:d.currentPoolSize,readOnly:true,executionEnabled:false};
+        console.info('ARENA_DROP_INTAKE_PASS',JSON.stringify(result));
+        json(res,200,result);
+      }catch(e){console.error('ARENA_DROP_INTAKE_FAILED',String(e.message).slice(0,100));json(res,503,{ok:false,error:'drop_intake_failed'});}
       return;
     }
     if (path === '/api/arena/campaign/sync') {
