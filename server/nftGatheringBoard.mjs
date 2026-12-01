@@ -73,6 +73,8 @@ export function buildNftGatheringBoard({ verifiedRegistration = null, mockRegist
       customer: group({
         clerkUserId: slot(REGISTRATION, "nft.Owners_Accounts", verified ? r.customer?.clerk_user_id : null),
         clerkIssuer: slot(REGISTRATION, "nft.Owners_Accounts", verified ? r.customer?.clerk_issuer : null),
+        registeredEmail: slot(REGISTRATION, "nft.Owners_Accounts.encrypted", verified ? r.customer?.registered_email : null),
+        registeredName: slot(REGISTRATION, "nft.Owners_Accounts.encrypted", verified ? r.customer?.registered_name : null),
       }),
       albumRarity: group({
         character: slot(RARITY, "nft.album-assembly+thirdparty.myCollection"),
