@@ -18,13 +18,13 @@ function profileFields(customer,c,env) {
  const email=customer.registered_email;
  const name=customer.registered_name;
  if(typeof email!=='string'||email.length>254||
-    !/^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+$/.test(email)||
+    !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)||
     email!==email.trim().toLowerCase()||
     typeof name!=='string'||name.trim().length<2||name.trim().length>120)
     throw Error('CUSTOMER_PROFILE_INVALID');
  const emailKey=Buffer.from(hkdfSync('sha256',Buffer.from(env.AJINE_CUSTOMER_REGISTRY_KEY,'hex'),
   Buffer.from('AJINE-CUSTOMER-v1'),Buffer.from('customer-email-hmac-v1'),32));
- return {email,name:name.trim().replace(/\\s+/g,' '),
+ return {email,name:name.trim().replace(/\s+/g,' '),
     index:'e1_'+createHmac('sha256',emailKey).update(email,'utf8').digest('hex')};
 }
 function lookup(identity,key){
