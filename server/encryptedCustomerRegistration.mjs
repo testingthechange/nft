@@ -12,6 +12,21 @@ function config(env){
  lookup:Buffer.from(hkdfSync('sha256',root,Buffer.from('AJINE-CUSTOMER-v1'),Buffer.from('hmacsha256'),32)),
  token:env.AJINE_DIRECTUS_TOKEN,issuer:env.AJINE_CUSTOMER_CLERK_ISSUER};
 }
+function profileFields(customer,c,env) {
+ const present=customer?.registered_email!==undefined||customer?.registered_name!==undefined;
+ if(!present)return null;
+ const email=customer.registered_email;
+ const name=customer.registered_name;
+ if(typeof email!=='string'||email.length>254||
+    !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)||
+    email!==email.trim().toLowerCase()||
+    typeof name!=='string'||name.trim().length<2||name.trim().length>120)
+    throw Error('CUSTOMER_PROFILE_INVALID');
+ const emailKey=Buffer.from(hkdfSync('sha256',Buffer.from(env.AJINE_CUSTOMER_REGISTRY_KEY,'hex'),
+  Buffer.from('AJINE-CUSTOMER-v1'),Buffer.from('customer-email-hmac-v1'),32));
+ return {email,name:name.trim().replace(/\s+/g,' '),
+    index:'e1_'+createHmac('sha256',emailKey).update(email,'utf8').digest('hex')};
+}
 function lookup(identity,key){
  return 'c1_'+createHmac('sha256',key).update(identity.clerk_issuer+'\0'+identity.clerk_user_id,'utf8').digest('hex');
 }
@@ -36,7 +51,7 @@ export async function registerEncryptedCustomer(record,{env=process.env,request=
     identity.clerk_issuer!==c.issuer||!Number.isFinite(Date.parse(record.registration_date||'')))throw Error('CUSTOMER_REGISTRATION_INVALID');
  const ownerLookup=lookup(identity,c.lookup);
  const headers={Authorization:'Bearer '+c.token,'Content-Type':'application/json'};
- const params=new URLSearchParams({'filter[customer_identity_lookup][_eq]':ownerLookup,fields:'id,ajine_customer_id,customer_identity_lookup,customer_encrypted_payload',limit:'2'});
+ const params=new URLSearchParams({'filter[customer_identity_lookup][_eq]':ownerLookup,fields:'id,ajine_customer_id,customer_identity_lookup,customer_encrypted_payload,customer_email_lookup',limit:'2'});
  async function readback(){
   const r=await request(BASE+'?'+params,{headers,redirect:'error',signal:AbortSignal.timeout(10000)});
   if(!r.ok)throw Error('CUSTOMER_READBACK_UNAVAILABLE');
@@ -47,12 +62,41 @@ export async function registerEncryptedCustomer(record,{env=process.env,request=
   if(!OWN.test(row.ajine_customer_id||'')||row.customer_identity_lookup!==ownerLookup)throw Error('CUSTOMER_REFERENCE_INVALID');
   const existing=decrypt(row.customer_encrypted_payload,row.ajine_customer_id,ownerLookup,c.encryption);
   if(existing?.clerk_user_id!==identity.clerk_user_id||existing?.clerk_issuer!==identity.clerk_issuer||!Number.isFinite(Date.parse(existing.first_seen_at||'')))throw Error('CUSTOMER_IDENTITY_CONFLICT');
-  return row;
+  return {row,existing};
  }
- if(await readback())return {stored:true,outcome:'existing'};
+ const profile=profileFields(identity,c,env);
+ const found=await readback();
+ if(found){
+  if(!profile)return {stored:true,outcome:'existing'};
+  if(found.row.customer_email_lookup && found.row.customer_email_lookup!==profile.index)
+   throw Error('CUSTOMER_EMAIL_CONFLICT');
+  if(found.existing.registered_email &&
+    (found.existing.registered_email!==profile.email||found.existing.registered_name!==profile.name))
+   throw Error('CUSTOMER_PROFILE_CONFLICT');
+  if(found.existing.registered_email===profile.email&&found.existing.registered_name===profile.name &&
+     found.row.customer_email_lookup===profile.index)
+   return {stored:true,outcome:'existing'};
+  const update={customer_encrypted_payload:encrypt({
+    ...found.existing,registered_email:profile.email,registered_name:profile.name,
+    registered_profile_source:'verified_commercial_purchase'},found.row.ajine_customer_id,ownerLookup,c.encryption),
+    customer_email_lookup:profile.index};
+  const patched=await request(BASE+'/'+encodeURIComponent(found.row.id),{
+   method:'PATCH',headers,redirect:'error',
+   body:JSON.stringify(update),signal:AbortSignal.timeout(10000)});
+  if(!patched.ok)throw Error('CUSTOMER_PROFILE_WRITE_REJECTED');
+  const verified=await readback();
+  if(verified?.row.customer_email_lookup!==profile.index||
+      verified?.existing.registered_email!==profile.email||
+      verified?.existing.registered_name!==profile.name)
+   throw Error('CUSTOMER_PROFILE_READBACK_FAILED');
+  return {stored:true,outcome:'updated'};
+ }
  const ajineId='AJINE-CUSTOMER-'+randomUUID();
  const body={ajine_customer_id:ajineId,customer_identity_lookup:ownerLookup,
-    customer_encrypted_payload:encrypt({...identity,first_seen_at:new Date().toISOString()},ajineId,ownerLookup,c.encryption),
+    customer_encrypted_payload:encrypt({...identity,first_seen_at:new Date().toISOString(),
+      ...(profile?{registered_email:profile.email,registered_name:profile.name,
+       registered_profile_source:'verified_commercial_purchase'}:{})},ajineId,ownerLookup,c.encryption),
+    ...(profile?{customer_email_lookup:profile.index}:{}),
     account_status:'active',verification_status:'clerk_verified'};
  // One write, then authoritative readback. Unique lookup index handles races.
  let status;
@@ -63,5 +107,5 @@ export async function registerEncryptedCustomer(record,{env=process.env,request=
  if(status!==0&&status!==200&&status!==201&&status!==409)throw Error('CUSTOMER_WRITE_REJECTED');
  const verified=await readback();
  if(!verified)throw Error('CUSTOMER_WRITE_NOT_CONFIRMED');
- return {stored:true,outcome:verified.ajine_customer_id===ajineId?'created':'existing'};
+ return {stored:true,outcome:verified.row.ajine_customer_id===ajineId?'created':'existing'};
 }

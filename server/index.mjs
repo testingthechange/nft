@@ -677,7 +677,7 @@ createServer(async (req, res) => {
       const result=validateConfirmedRegistrationJson(body);
       if(!result.ok||!result.record.customer){json(res,422,{ok:false,error:'invalid_customer_registration'});return;}
       const board=buildNftGatheringBoard({verifiedRegistration:{verified:true,record:result.record}});
-      if(!Object.values(board.groups.customer).every(slot=>slot.status==='ready')||
+      if(!['clerkUserId','clerkIssuer'].every(key=>board.groups.customer[key]?.status==='ready')||
          !Object.values(board.groups.registration).every(slot=>slot.status==='ready')){
         json(res,422,{ok:false,error:'customer_gathering_incomplete'});return;
       }
@@ -711,7 +711,7 @@ createServer(async (req, res) => {
           [field, {status:entry.status, destination:entry.destination}])
       ) : null;
       const allLanded = board && Object.values(landing).every(entry => entry.status === "ready");
-      const customerLanded = Boolean(board && Object.values(board.groups.customer).every(entry => entry.status === "ready"));
+      const customerLanded = Boolean(board && ['clerkUserId','clerkIssuer'].every(key => board.groups.customer[key]?.status === 'ready'));
       if(customerLanded) console.info("AJINE_CUSTOMER_GATHERING_PASS", JSON.stringify({slots:2,stored:false}));
       json(res, result.ok ? 200 : 422, result.ok
         ? {ok:true, schema_version:1, validated:true, customer_slots_landed:customerLanded,
