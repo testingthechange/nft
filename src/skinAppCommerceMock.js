@@ -10,16 +10,16 @@ export function priceListing(amount){
  const feeCents=Math.round(askCents*DEMO_STAFF_COMMISSION_BPS/10000);
  return {tier:"sales_team_commission",askCents,feeCents,buyerCents:askCents+feeCents,salesReview:true};
 }
-export function createDemoListing({askingPrice,date,time,confirmed,sequence}){
+export function createDemoListing({askingPrice,date,confirmed,sequence}){
  if(!confirmed)throw Error("SELLER_CONFIRMATION_REQUIRED");
  const price=priceListing(askingPrice);
- if(!/^\d{4}-\d{2}-\d{2}$/.test(date||"")||!/^\d{2}:\d{2}$/.test(time||"")||
-  !Number.isFinite(Date.parse(date+"T"+time+":00"))||
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date||"")||
+  !Number.isFinite(Date.parse(date+"T12:00:00"))||
   !Number.isInteger(sequence)||sequence<1)throw Error("INVALID_LISTING_DETAILS");
  return {
   id:"DEMO-LIST-"+String(sequence).padStart(4,"0"),nft:"AJINE-SLAB-DEMO-001",
   title:"Demo NFT Slab",seller:"AJINE-CUSTOMER-DEMO-001",
-  requestedDate:date,requestedTime:time,
+  requestedDate:date,
   status:price.salesReview?"pending_sales_review":"pending_seller_email_confirmation",
   buyerVisibility:"preview_only_not_published",
   confirmationEmail:"preview_not_sent",
