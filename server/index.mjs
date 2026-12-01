@@ -669,15 +669,19 @@ createServer(async (req, res) => {
       if(token.length<32||received.length!==expected.length||!timingSafeEqual(received,expected)){
         json(res,401,{ok:false,error:'unauthorized'});return;
       }
+      let stage='read_json';
       try{
         const body=await readJson(req);
+        stage='decrypt_validate';
         const record=decodePipeline3Customer(body);
+        stage='registry_storage';
         const receipt=await registerEncryptedCustomer(record);
         if(receipt.stored!==true)throw Error('PIPELINE3_STORAGE_NOT_CONFIRMED');
         console.info('AJINE_PIPELINE3_REGISTRY_PASS',JSON.stringify({stored:true,outcome:receipt.outcome}));
         json(res,200,{ok:true,stored:true,outcome:receipt.outcome});
-      }catch{
-        console.warn('AJINE_PIPELINE3_REGISTRY_HELD');
+      }catch(error){
+        const allowed=new Set(['PIPELINE3_KEY_REQUIRED','PIPELINE3_ENVELOPE_INVALID','PIPELINE3_PROFILE_INVALID','CUSTOMER_KEY_MISSING','CUSTOMER_DIRECTUS_NOT_CONFIGURED','CUSTOMER_ISSUER_NOT_CONFIGURED','CUSTOMER_REGISTRATION_INVALID','CUSTOMER_PROFILE_INVALID','CUSTOMER_READBACK_UNAVAILABLE','CUSTOMER_RECORD_AMBIGUOUS','CUSTOMER_REFERENCE_INVALID','CUSTOMER_IDENTITY_CONFLICT','CUSTOMER_EMAIL_CONFLICT','CUSTOMER_PROFILE_CONFLICT','CUSTOMER_PROFILE_WRITE_REJECTED','CUSTOMER_PROFILE_READBACK_FAILED','CUSTOMER_WRITE_REJECTED','CUSTOMER_WRITE_NOT_CONFIRMED','CUSTOMER_ENVELOPE_INVALID','PIPELINE3_STORAGE_NOT_CONFIRMED']);
+        console.warn('AJINE_PIPELINE3_REGISTRY_HELD',JSON.stringify({stage,code:allowed.has(error?.message)?error.message:'UNCLASSIFIED',transportKeyConfigured:/^[a-fA-F0-9]{64}$/.test(process.env.AJINE_PIPELINE3_TRANSPORT_KEY||'')}));
         json(res,503,{ok:false,stored:false,error:'pipeline3_customer_not_confirmed'});
       }
       return;
