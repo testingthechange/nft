@@ -1,3 +1,4 @@
+import {decodePipeline3Customer} from './pipeline3CustomerReceiver.mjs';
 import {marketplaceEmailReadiness,sendMarketplaceEmail,buildMarketplaceTestEmail} from "./marketplaceResend.mjs";
 import {readDropIntake} from "./arenaDropIntake.mjs";
 import {readArenaOwnedCards} from "./arenaOwnedCards.mjs";
@@ -655,6 +656,29 @@ createServer(async (req, res) => {
       } catch(error) {
         json(res,422,{ok:false,error:error?.message || 'invalid_pipeline1_package',
           stored:false,delivered:false});
+      }
+      return;
+    }
+    if (path === '/api/integrations/pipeline3/customer-store') {
+      if(req.method!=='POST'){json(res,405,{ok:false,error:'method_not_allowed'});return;}
+      if(process.env.AJINE_PIPELINE3_RECEIVER_ENABLED!=='true'){json(res,503,{ok:false,error:'pipeline3_disabled'});return;}
+      const token=process.env.AJINE_PIPELINE3_DELIVERY_TOKEN||'';
+      const supplied=String(req.headers.authorization||'');
+      const received=Buffer.from(supplied.startsWith('Bearer ')?supplied.slice(7):'');
+      const expected=Buffer.from(token);
+      if(token.length<32||received.length!==expected.length||!timingSafeEqual(received,expected)){
+        json(res,401,{ok:false,error:'unauthorized'});return;
+      }
+      try{
+        const body=await readJson(req);
+        const record=decodePipeline3Customer(body);
+        const receipt=await registerEncryptedCustomer(record);
+        if(receipt.stored!==true)throw Error('PIPELINE3_STORAGE_NOT_CONFIRMED');
+        console.info('AJINE_PIPELINE3_REGISTRY_PASS',JSON.stringify({stored:true,outcome:receipt.outcome}));
+        json(res,200,{ok:true,stored:true,outcome:receipt.outcome});
+      }catch{
+        console.warn('AJINE_PIPELINE3_REGISTRY_HELD');
+        json(res,503,{ok:false,stored:false,error:'pipeline3_customer_not_confirmed'});
       }
       return;
     }
