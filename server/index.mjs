@@ -1,3 +1,4 @@
+import {marketplaceEmailReadiness,sendMarketplaceEmail,buildMarketplaceTestEmail} from "./marketplaceResend.mjs";
 import {readDropIntake} from "./arenaDropIntake.mjs";
 import {readArenaOwnedCards} from "./arenaOwnedCards.mjs";
 import {startArenaScheduledManufacturing} from "./arenaScheduledManufacturing.mjs";
@@ -96,6 +97,40 @@ createServer(async (req, res) => {
   }
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
+    if (path === '/api/marketplace/email/test') {
+      // Explicit operator-only test; NEVER accepts recipient, subject, or body from client.
+      // This endpoint cannot be used to send bid/listing mail from the synthetic UI.
+      if(req.method!=='POST'){json(res,405,{ok:false,error:'method_not_allowed'});return;}
+      const token=process.env.AJINE_MARKETPLACE_EMAIL_OPERATOR_TOKEN||'';
+      const hdr=String(req.headers.authorization||'');
+      const provided=Buffer.from(hdr.startsWith('Bearer ')?hdr.slice(7):'');
+      const expected=Buffer.from(token);
+      if(expected.length<32||provided.length!==expected.length||!timingSafeEqual(provided,expected)){
+       json(res,401,{ok:false,error:'unauthorized'});return;
+      }
+      const checks=marketplaceEmailReadiness();
+      if(!checks.enabled||!checks.apiKeyPresent||!checks.fromConfigured||!checks.testRecipientConfigured){
+       json(res,503,{ok:false,error:'marketplace_email_not_configured',
+        checks:{enabled:checks.enabled,apiKeyPresent:checks.apiKeyPresent,fromConfigured:checks.fromConfigured,testRecipientConfigured:checks.testRecipientConfigured}});
+       return;
+      }
+      // Single deterministic event ID protects against retries and accidental repeat sends.
+      // Change TEST_EVENT_ID deliberately for a new test message.
+      const eventId=process.env.AJINE_MARKETPLACE_EMAIL_TEST_EVENT_ID;
+      if(typeof eventId!=='string'||!/^test-[a-zA-Z0-9_-]{6,80}$/.test(eventId)){
+       json(res,503,{ok:false,error:'test_event_id_missing'});return;
+      }
+      try{
+       const {subject,body}=buildMarketplaceTestEmail();
+       const result=await sendMarketplaceEmail({recipient:process.env.AJINE_MARKETPLACE_EMAIL_TEST_TO,
+        subject,body,noticeId:eventId});
+       json(res,200,{ok:true,providerAccepted:result.accepted,providerId:result.providerId});
+      }catch(e){
+       console.warn('MARKETPLACE_EMAIL_TEST_FAILED',String(e.message).slice(0,90));
+       json(res,503,{ok:false,error:'marketplace_email_test_failed'});
+      }
+      return;
+    }
     if (path === '/api/arena/campaign/artwork') {
       if(req.method!=='GET'){json(res,405,{error:'method_not_allowed'});return;}
       try {
