@@ -1,0 +1,15 @@
+import {strict as assert} from 'node:assert';
+import {readSellerMarketplaceInbox,readBuyerMarketplaceOffers,respondToMarketplaceOffer,readPublishedMarketplaceListings} from '../server/marketplaceOwnerInbox.mjs';
+const db={calls:[],async query(sql,values=[]){this.calls.push({sql,values});return {rows:[]}}};
+await assert.rejects(()=>readSellerMarketplaceInbox(db,'SYNTHETIC_SELLER_202'),/AUTHENTICATED_ACCOUNT_REQUIRED/);
+await assert.rejects(()=>readBuyerMarketplaceOffers(db,'DEMO-BUYER'),/AUTHENTICATED_ACCOUNT_REQUIRED/);
+await readSellerMarketplaceInbox(db,'account-verified-seller');
+assert.equal(db.calls.at(-1).values[0],'account-verified-seller');
+await readBuyerMarketplaceOffers(db,'account-verified-buyer');
+assert.equal(db.calls.at(-1).values[0],'account-verified-buyer');
+await assert.rejects(()=>respondToMarketplaceOffer(db,{authenticatedSellerId:'account-verified-seller',offerId:'invalid',decision:'accepted'}),/INVALID_RECORD_ID/);
+await assert.rejects(()=>respondToMarketplaceOffer(db,{authenticatedSellerId:'account-verified-seller',offerId:'00000000-0000-4000-8000-000000000001',decision:'transferred'}),/INVALID_OFFER_DECISION/);
+await readPublishedMarketplaceListings(db,{limit:30});
+assert.equal(db.calls.at(-1).values[0],30);
+assert.ok(db.calls.at(-1).sql.includes("status='active'"));
+console.log('marketplace owner inbox guards: PASS');
