@@ -33,14 +33,14 @@ export function validateConfirmedRegistrationJson(body){
     const supplied=c.registered_email!==undefined||c.registered_name!==undefined;
     if(supplied){
       if(typeof c.registered_email!=="string"||c.registered_email.length>254||
-        !/^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+$/.test(c.registered_email)||
+        !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(c.registered_email)||
         c.registered_email!==c.registered_email.trim().toLowerCase()||
         typeof c.registered_name!=="string"||
         c.registered_name.trim().length<2||c.registered_name.trim().length>120)
           return {ok:false,error:"invalid_customer_profile"};
     }
     record.customer=Object.freeze({clerk_user_id:c.clerk_user_id,clerk_issuer:c.clerk_issuer,
-      ...(supplied?{registered_email:c.registered_email,registered_name:c.registered_name.trim().replace(/\\s+/g," ")}:{})});
+      ...(supplied?{registered_email:c.registered_email,registered_name:c.registered_name.trim().replace(/\s+/g," ")}:{})});
   }
   return {ok:true,schema_version:1,record:Object.freeze(record),
     stored:false,payment_verified:false,minted:false};
