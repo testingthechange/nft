@@ -183,7 +183,7 @@ export default function SkinAppWizard(){
        <Button secondary onClick={reset}>Reset Entire Setup</Button>
       </div>}
      {step===6&&verified&&<><SkinAppCommerce key={marketStart} initialTab={marketStart} sessionToken={verified.sessionToken} onBack={()=>openAccount(4)}/><Button secondary disabled={accountBusy} onClick={()=>openAccount(4)}>My Account</Button></>}
-     {step>=4&&verified&&<nav aria-label="Main navigation" style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8,marginTop:16}}><Button secondary disabled={accountBusy} onClick={()=>openAccount(4)}>SCAN</Button><Button secondary disabled={accountBusy} onClick={()=>{setMarketStart("sell");openAccount(6);}}>SELL</Button><Button secondary disabled={accountBusy} onClick={()=>{setMarketStart("buy");openAccount(6);}}>BUY</Button></nav>
+     {step>=4&&verified&&<nav aria-label="Main navigation" style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8,marginTop:16}}><Button secondary disabled={accountBusy} onClick={()=>openAccount(4)}>SCAN</Button><Button secondary disabled={accountBusy} onClick={()=>{setMarketStart("sell");openAccount(6);}}>SELL</Button><Button secondary disabled={accountBusy} onClick={()=>{setMarketStart("buy");openAccount(6);}}>BUY</Button></nav>}
      {error&&<p className="sw-error" role="alert">{error}</p>}
     </div><div className="sw-phone-foot">● &nbsp; SECURE IDENTITY · PROVENANCE</div>
    </div>
