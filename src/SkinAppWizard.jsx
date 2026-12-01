@@ -11,6 +11,7 @@ const Button = ({children,onClick,secondary=false,disabled=false,type="button"})
   <button type={type} className={"sw-button"+(secondary?" sw-secondary":"")} onClick={onClick} disabled={disabled}>{children}</button>;
 
 export default function SkinAppWizard(){
+ const [marketStart,setMarketStart]=React.useState("sell");
  const [step,setStep]=useState(0);
  const [challengeId,setChallengeId]=useState("");
  const [verified,setVerified]=useState(null);
@@ -143,7 +144,7 @@ export default function SkinAppWizard(){
      {step===1&&<div className="sw-form"><small>02 / ACCOUNT MATCH</small><h2>Is this you?</h2><div className="sw-match"><div><b>{customerName}</b></div></div><label htmlFor="sw-send-token">Lab access token (required to send)</label><input id="sw-send-token" type="password" autoComplete="off" value={labToken} onChange={e=>setLabToken(e.target.value)} disabled={sendBusy||emailSent}/><Button onClick={sendConfirmation} disabled={sendBusy||emailSent||!labToken}>{sendBusy?"Sending…":emailSent?"Confirmation email accepted":"Yes, send verification PIN"}</Button><Button secondary disabled={sendBusy} onClick={()=>{setLabToken("");next(0);}}>No, that is not me</Button><div className="sw-note"><strong>Privacy Notice</strong><p>AJINE protects user privacy. During account verification, we will securely check registration information to confirm your account and send a confirmation email. Private customer information is not displayed publicly.</p></div></div>}
      {step===2&&<form onSubmit={verify} className="sw-form"><small>03 / CONTACT VERIFICATION</small><h2>Enter your email PIN.</h2><p>Check your registered inbox for the six-digit PIN. It expires in five minutes.</p><label htmlFor="sw-code">Verification PIN</label><input id="sw-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,"").slice(0,6))}/><Button type="submit" disabled={verifyBusy||code.length!==6}>{verifyBusy?"Verifying…":"Verify PIN →"}</Button></form>}
      {step===3&&verified&&<div className="sw-form"><div className="sw-check" style={{color:"#36b878"}}>✓</div><small>EMAIL VERIFIED</small><h2>Account confirmed.</h2><p>Your email PIN was verified by the NFT server.</p><div className="sw-summary"><small>CUSTOMER ID</small><b>{verified.accountId}</b></div><p>{customerName}</p><Button disabled={accountBusy} onClick={()=>openAccount()}>{accountBusy?"Opening…":"Continue to My Account"}</Button><Button secondary disabled={accountBusy} onClick={logout}>Test another account</Button></div>}
-     {step===4&&verified&&<div className="sw-form"><small>MY ACCOUNT</small><h2>{customerName}</h2><div className="sw-summary"><small>EMAIL VERIFIED</small><b>{email}</b><small>CUSTOMER ID</small><b>{verified.accountId}</b></div><Button disabled>Scan · Deferred</Button><Button disabled={accountBusy} onClick={()=>openAccount(6)}>Buy &amp; Sell</Button><p>Live ownership and marketplace transactions are not enabled. Device security will be added later.</p><Button secondary disabled={accountBusy} onClick={logout}>Sign out</Button></div>}
+     {step===4&&verified&&<div className="sw-form"><div aria-label="Scanner preview" style={{aspectRatio:"1 / 1",position:"relative",display:"grid",placeItems:"center",background:"#0d1520",border:"1px solid #52647b"}}><div style={{width:"65%",height:"65%",border:"2px dashed #adc5e3",borderRadius:12,display:"grid",placeItems:"center"}}><small>Scanner preview</small></div></div><Button secondary disabled={accountBusy} onClick={logout}>Sign out</Button></div>}
      {step===5&&verified&&<div className="sw-form sw-scanner-page">
        <small>AJINE SKIN APP / SCANNER MOCK</small>
        <h2>Scan NFT. Validate NFT.</h2>
@@ -181,7 +182,8 @@ export default function SkinAppWizard(){
        <Button onClick={()=>next(6)}>Buy & Sell NFT Slabs →</Button>
        <Button secondary onClick={reset}>Reset Entire Setup</Button>
       </div>}
-     {step===6&&verified&&<><SkinAppCommerce sessionToken={verified.sessionToken} onBack={()=>openAccount(4)}/><Button secondary disabled={accountBusy} onClick={()=>openAccount(4)}>My Account</Button></>}
+     {step===6&&verified&&<><SkinAppCommerce key={marketStart} initialTab={marketStart} sessionToken={verified.sessionToken} onBack={()=>openAccount(4)}/><Button secondary disabled={accountBusy} onClick={()=>openAccount(4)}>My Account</Button></>}
+     {step>=4&&verified&&<nav aria-label="Main navigation" style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8,marginTop:16}}><Button secondary disabled={accountBusy} onClick={()=>openAccount(4)}>SCAN</Button><Button secondary disabled={accountBusy} onClick={()=>{setMarketStart("sell");openAccount(6);}}>SELL</Button><Button secondary disabled={accountBusy} onClick={()=>{setMarketStart("buy");openAccount(6);}}>BUY</Button></nav>}
      {error&&<p className="sw-error" role="alert">{error}</p>}
     </div><div className="sw-phone-foot">● &nbsp; SECURE IDENTITY · PROVENANCE</div>
    </div>
