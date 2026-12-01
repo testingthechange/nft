@@ -677,7 +677,7 @@ createServer(async (req, res) => {
       const result=validateConfirmedRegistrationJson(body);
       if(!result.ok||!result.record.customer){json(res,422,{ok:false,error:'invalid_customer_registration'});return;}
       const board=buildNftGatheringBoard({verifiedRegistration:{verified:true,record:result.record}});
-      if(!Object.values(board.groups.customer).every(slot=>slot.status==='ready')||
+      if(!['clerkUserId','clerkIssuer'].every(key=>board.groups.customer[key]?.status==='ready')||
          !Object.values(board.groups.registration).every(slot=>slot.status==='ready')){
         json(res,422,{ok:false,error:'customer_gathering_incomplete'});return;
       }
