@@ -114,3 +114,25 @@ export async function registerEncryptedCustomer(record,{env=process.env,request=
  if(pipeline3&&(verified.existing.registered_email!==profile.email||verified.existing.registered_name!==profile.name||verified.row.customer_email_lookup!==profile.index||!matchesExtra(verified.existing)))throw Error('CUSTOMER_PROFILE_READBACK_FAILED');
  return {stored:true,outcome:verified.row.ajine_customer_id===ajineId?'created':'existing'};
 }
+
+ // Server-only lookup for a future email challenge. Never expose this result
+ // through an unauthenticated route; mailbox proof must precede name disclosure.
+export async function resolveRegisteredSkinCustomer(email,{env=process.env,request=fetch}={}){
+ const c=config(env);
+ if(typeof email!=='string'||email.length>254)return null;
+ const normalized=email.trim().toLowerCase();
+ if(!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(normalized))return null;
+ const index=profileFields({registered_email:normalized,registered_name:'Lookup'},c,env).index;
+ const params=new URLSearchParams({'filter[customer_email_lookup][_eq]':index,fields:'ajine_customer_id,customer_identity_lookup,customer_encrypted_payload,customer_email_lookup,account_status',limit:'2'});
+ const response=await request(BASE+'?'+params,{headers:{Authorization:'Bearer '+c.token},redirect:'error',signal:AbortSignal.timeout(10000)});
+ if(!response.ok)throw Error('SKIN_REGISTRY_READ_FAILED');
+ const rows=(await response.json()).data;
+ if(!Array.isArray(rows)||rows.length>1)throw Error('SKIN_REGISTRY_AMBIGUOUS');
+ if(!rows.length)return null;
+ const row=rows[0];
+ if(row.account_status!=='active'||row.customer_email_lookup!==index||!OWN.test(row.ajine_customer_id||'')||!/^c1_[a-f0-9]{64}$/.test(row.customer_identity_lookup||''))return null;
+ const identity=decrypt(row.customer_encrypted_payload,row.ajine_customer_id,row.customer_identity_lookup,c.encryption);
+ if(identity.registered_email!==normalized||identity.clerk_issuer!==c.issuer||!ID.test(identity.clerk_user_id||'')||lookup(identity,c.lookup)!==row.customer_identity_lookup||identity.registered_profile_source!=='verified_clerk_pipeline3')return null;
+ if(![identity.registered_first_name,identity.registered_last_name].every(v=>typeof v==='string'&&v.trim()&&v.length<=120))return null;
+ return {accountId:row.ajine_customer_id,email:normalized,firstName:identity.registered_first_name,lastName:identity.registered_last_name};
+}
