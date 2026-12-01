@@ -65,6 +65,10 @@ export async function registerEncryptedCustomer(record,{env=process.env,request=
   return {row,existing};
  }
  const profile=profileFields(identity,c,env);
+ const pipeline3=identity.profile_source==='verified_clerk_pipeline3';
+ const extra=pipeline3?{registered_first_name:identity.registered_first_name,registered_last_name:identity.registered_last_name,registered_profile_source:'verified_clerk_pipeline3'}:{};
+ const matchesExtra=existing=>!pipeline3||(existing.registered_first_name===extra.registered_first_name&&existing.registered_last_name===extra.registered_last_name&&existing.registered_profile_source===extra.registered_profile_source);
+ if(pipeline3&&(!profile||![extra.registered_first_name,extra.registered_last_name].every(v=>typeof v==='string'&&v.trim()&&v.length<=120)))throw Error('CUSTOMER_PROFILE_INVALID');
  const found=await readback();
  if(found){
   if(!profile)return {stored:true,outcome:'existing'};
@@ -74,11 +78,11 @@ export async function registerEncryptedCustomer(record,{env=process.env,request=
     (found.existing.registered_email!==profile.email||found.existing.registered_name!==profile.name))
    throw Error('CUSTOMER_PROFILE_CONFLICT');
   if(found.existing.registered_email===profile.email&&found.existing.registered_name===profile.name &&
-     found.row.customer_email_lookup===profile.index)
+     found.row.customer_email_lookup===profile.index&&matchesExtra(found.existing))
    return {stored:true,outcome:'existing'};
   const update={customer_encrypted_payload:encrypt({
     ...found.existing,registered_email:profile.email,registered_name:profile.name,
-    registered_profile_source:'verified_commercial_purchase'},found.row.ajine_customer_id,ownerLookup,c.encryption),
+    registered_profile_source:'verified_commercial_purchase',...extra},found.row.ajine_customer_id,ownerLookup,c.encryption),
     customer_email_lookup:profile.index};
   const patched=await request(BASE+'/'+encodeURIComponent(found.row.id),{
    method:'PATCH',headers,redirect:'error',
@@ -87,7 +91,7 @@ export async function registerEncryptedCustomer(record,{env=process.env,request=
   const verified=await readback();
   if(verified?.row.customer_email_lookup!==profile.index||
       verified?.existing.registered_email!==profile.email||
-      verified?.existing.registered_name!==profile.name)
+      verified?.existing.registered_name!==profile.name||!matchesExtra(verified.existing))
    throw Error('CUSTOMER_PROFILE_READBACK_FAILED');
   return {stored:true,outcome:'updated'};
  }
@@ -95,7 +99,7 @@ export async function registerEncryptedCustomer(record,{env=process.env,request=
  const body={ajine_customer_id:ajineId,customer_identity_lookup:ownerLookup,
     customer_encrypted_payload:encrypt({...identity,first_seen_at:new Date().toISOString(),
       ...(profile?{registered_email:profile.email,registered_name:profile.name,
-       registered_profile_source:'verified_commercial_purchase'}:{})},ajineId,ownerLookup,c.encryption),
+       registered_profile_source:'verified_commercial_purchase',...extra}:{})},ajineId,ownerLookup,c.encryption),
     ...(profile?{customer_email_lookup:profile.index}:{}),
     account_status:'active',verification_status:'clerk_verified'};
  // One write, then authoritative readback. Unique lookup index handles races.
@@ -107,5 +111,6 @@ export async function registerEncryptedCustomer(record,{env=process.env,request=
  if(status!==0&&status!==200&&status!==201&&status!==409)throw Error('CUSTOMER_WRITE_REJECTED');
  const verified=await readback();
  if(!verified)throw Error('CUSTOMER_WRITE_NOT_CONFIRMED');
+ if(pipeline3&&(verified.existing.registered_email!==profile.email||verified.existing.registered_name!==profile.name||verified.row.customer_email_lookup!==profile.index||!matchesExtra(verified.existing)))throw Error('CUSTOMER_PROFILE_READBACK_FAILED');
  return {stored:true,outcome:verified.row.ajine_customer_id===ajineId?'created':'existing'};
 }
