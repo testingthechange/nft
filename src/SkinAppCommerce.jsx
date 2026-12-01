@@ -16,7 +16,7 @@ export default function SkinAppCommerce({sessionToken,onBack}){
  useEffect(()=>{run();},[sessionToken]);
  const incoming=data.offers.filter(o=>o.incoming);
  return <div className="sw-commerce"><small>AJINE SKIN APP / MARKETPLACE LAB</small><h2>Buy &amp; Sell NFT Slabs</h2><p>Test cards only. Real account bids and email notifications. No payment or ownership transfer.</p>
- <div className="sw-market-tabs">{[['sell','Sell'],['buy','Buy / Search'],['inbox','Seller Inbox ('+incoming.length+')'],['bids','My Bids']].map(([k,label])=><button key={k} disabled={busy} className={tab===k?'selected':''} onClick={()=>{setTab(k);run();}}>{label}</button>)}</div>
+ <div className="sw-market-tabs">{[['sell','Seller'],['inbox','Seller Inbox ('+incoming.length+')'],['buy','Buyer'],['bids','Buyer Inbox']].map(([k,label])=><button key={k} disabled={busy} className={tab===k?'selected':''} onClick={()=>{setTab(k);run();}}>{label}</button>)}</div>
  <button disabled={busy} onClick={()=>run()}>Refresh</button>
  {message&&<p role="status">{message}</p>}
  {tab==='sell'&&<form className="sw-market-form" onSubmit={e=>{e.preventDefault();run({action:'list',amount});}}><div className="sw-market-item"><strong>Beta Max — Test Slab</strong><p>Placeholder card; ownership not verified.</p></div><label>Asking price (USD)</label><input type="number" min=".01" step=".01" required value={amount} onChange={e=>setAmount(e.target.value)}/><button disabled={busy}>Publish Test Listing</button>{data.listings.filter(l=>l.mine).map(l=><p key={l.id}>{l.title} · {money(l.ask_cents)} · {l.id}</p>)}</form>}
