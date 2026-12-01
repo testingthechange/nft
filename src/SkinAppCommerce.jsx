@@ -136,6 +136,6 @@ export default function SkinAppCommerce({onBack}){
    {listings.filter(x=>x.salesReview).length?listings.filter(x=>x.salesReview).map(item=><div key={item.id} className="sw-market-item"><strong>{item.id} · Review required</strong><small>Seller {item.seller} · {item.nft}</small><p>Ask {dollars(item.askCents)} + commission {dollars(item.feeCents)} = Buyer price {dollars(item.buyerCents)}</p><small>Seller email: {item.confirmationEmail.replaceAll("_"," ")} · Backend: not posted</small></div>):<p>No requests above $700 yet.</p>}
   </div>}
   <p className="sw-market-note">Test data is held in this page only and disappears on reload. No seller email has been sent. Commission is provisional pending business approval.</p>
-  <button type="button" className="sw-market-back" onClick={onBack}>Back to NFT Scanner</button>
+  <button type="button" className="sw-market-back" onClick={onBack}>Back to My Account</button>
  </div>;
 }
