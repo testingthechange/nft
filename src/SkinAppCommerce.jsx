@@ -8,7 +8,6 @@ export default function SkinAppCommerce({onBack}){
  const [tab,setTab]=useState("sell");
  const [asking,setAsking]=useState("");
  const [date,setDate]=useState("");
- const [time,setTime]=useState("");
  const [consent,setConsent]=useState(false);
  const [listings,setListings]=useState([]);
  const [message,setMessage]=useState("");
@@ -22,10 +21,10 @@ export default function SkinAppCommerce({onBack}){
  function submit(e){
   e.preventDefault();setMessage("");
   try{
-   const listing=createDemoListing({askingPrice:asking,date,time,confirmed:consent,sequence:listings.length+1});
+   const listing=createDemoListing({askingPrice:asking,date,confirmed:consent,sequence:listings.length+1});
    setListings(prev=>[listing,...prev]);setConsent(false);
    setMessage("Listing request saved in this demo only. A confirmation email preview is ready below; no message was sent.");
-  }catch(err){setMessage(err.message==="SELLER_CONFIRMATION_REQUIRED"?"Check the seller authorization box.":"Enter a valid sale date, time and asking price.");}
+  }catch(err){setMessage(err.message==="SELLER_CONFIRMATION_REQUIRED"?"Check the seller authorization box.":"Enter a valid sale date and asking price.");}
  }
  function confirm(id){
   setListings(prev=>prev.map(item=>item.id===id?confirmDemoListing(item):item));
@@ -59,8 +58,6 @@ export default function SkinAppCommerce({onBack}){
    <div className="sw-market-item"><strong>{MOCK_NFT.slabReference}</strong><small>{MOCK_NFT.copyNumber} · Synthetic NFT · Not chain verified</small></div>
    <label htmlFor="sw-market-date">Proposed sale date</label>
    <input id="sw-market-date" type="date" value={date} onChange={e=>setDate(e.target.value)} required/>
-   <label htmlFor="sw-market-time">Proposed sale time</label>
-   <input id="sw-market-time" type="time" value={time} onChange={e=>setTime(e.target.value)} required/>
    <label htmlFor="sw-market-price">Seller asking price (USD)</label>
    <input id="sw-market-price" type="number" min="0.01" step="0.01" value={asking} onChange={e=>setAsking(e.target.value)} placeholder="e.g. 450.00" required/>
    {pricing&&<div className="sw-market-pricing">
@@ -70,12 +67,12 @@ export default function SkinAppCommerce({onBack}){
     <p>{pricing.tier==="seller_direct"?"Below $300: after seller confirmation, arrange transfer directly with the buyer.":pricing.tier==="buyer_service_fee"?"$300–$700: buyer search displays asking price plus $25.":"Above $700: buyer total uses asking price plus provisional 22% AJINE commission; sales team review required before publication."}</p>
    </div>}
    <label className="sw-market-check"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/><span>Yes, I want to post this card for sale. I authorize this listing request and understand confirmation is required.</span></label>
-   <button type="submit" disabled={!pricing||!date||!time||!consent}>Request Sale Listing (Demo)</button>
+   <button type="submit" disabled={!pricing||!date||!consent}>Request Sale Listing (Demo)</button>
   </form>}
   {message&&<div className="sw-market-msg" role="status">{message}</div>}
   {tab==="sell"&&latest&&<div className="sw-market-item">
    <small>SIMULATED SELLER EMAIL</small><strong>Confirm your NFT slab listing</strong>
-   <p>Listing {latest.id} · {formatDate(latest.requestedDate)} at {latest.requestedTime} · Asking {dollars(latest.askCents)} · Buyer total {dollars(latest.buyerCents)}</p>
+   <p>Listing {latest.id} · {formatDate(latest.requestedDate)} · Asking {dollars(latest.askCents)} · Buyer total {dollars(latest.buyerCents)}</p>
    <small>Status: {latest.status.replaceAll("_"," ")} · Email: {latest.confirmationEmail.replaceAll("_"," ")}</small>
    {latest.confirmationEmail==="preview_not_sent"&&<button type="button" onClick={()=>confirm(latest.id)}>Simulate Seller Email Confirmation</button>}
   </div>}
