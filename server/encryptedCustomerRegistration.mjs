@@ -136,3 +136,18 @@ export async function resolveRegisteredSkinCustomer(email,{env=process.env,reque
  if(![identity.registered_first_name,identity.registered_last_name].every(v=>typeof v==='string'&&v.trim()&&v.length<=120))return null;
  return {accountId:row.ajine_customer_id,email:normalized,firstName:identity.registered_first_name,lastName:identity.registered_last_name};
 }
+
+export async function resolveLabRecipient(accountId,{env=process.env,request=fetch}={}){
+ if(!OWN.test(accountId||''))throw Error('INVALID_ACCOUNT');
+ const c=config(env);
+ const params=new URLSearchParams({'filter[ajine_customer_id][_eq]':accountId,fields:'ajine_customer_id,customer_identity_lookup,customer_encrypted_payload,account_status',limit:'2'});
+ const response=await request(BASE+'?'+params,{headers:{Authorization:'Bearer '+c.token},redirect:'error',signal:AbortSignal.timeout(10000)});
+ if(!response.ok)throw Error('REGISTRY_UNAVAILABLE');
+ const rows=(await response.json()).data;
+ if(!Array.isArray(rows)||rows.length!==1||rows[0].account_status!=='active'||rows[0].ajine_customer_id!==accountId)throw Error('INVALID_RECIPIENT');
+ const row=rows[0],identity=decrypt(row.customer_encrypted_payload,accountId,row.customer_identity_lookup,c.encryption);
+ if(identity.clerk_issuer!==c.issuer||lookup(identity,c.lookup)!==row.customer_identity_lookup||identity.registered_profile_source!=='verified_clerk_pipeline3'||!ID.test(identity.clerk_user_id||''))throw Error('INVALID_IDENTITY');
+ const email=identity.registered_email;
+ if(typeof email!=='string'||email.length>254||!/^\S+@\S+\.\S+$/.test(email))throw Error('INVALID_EMAIL');
+ return {accountId,email};
+}

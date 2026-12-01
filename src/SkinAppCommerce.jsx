@@ -1,141 +1,26 @@
-import React,{useMemo,useState} from "react";
-import {MOCK_NFT} from "./skinAppMockFlow.js";
-import {priceListing,createDemoListing,confirmDemoListing,DEMO_MARKET_LISTINGS,searchDemoListings,submitDemoBid,makeDemoSellerOfferNotice,respondToDemoBid} from "./skinAppCommerceMock.js";
-import "./skinAppCommerce.css";
-const dollars=cents=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(cents/100);
-const formatDate=date=>date?new Date(date+"T12:00:00").toLocaleDateString("en-US",{year:"numeric",month:"short",day:"numeric"}):"";
-export default function SkinAppCommerce({onBack}){
- const [tab,setTab]=useState("sell");
- const [asking,setAsking]=useState("");
- const [date,setDate]=useState("");
- const [consent,setConsent]=useState(false);
- const [listings,setListings]=useState([]);
- const [message,setMessage]=useState("");
- const [query,setQuery]=useState("");
- const [selectedId,setSelectedId]=useState("");
- const [bidAmount,setBidAmount]=useState("");
- const [bids,setBids]=useState([]);
- const [sellerInbox,setSellerInbox]=useState([]);
- const [inboxSeller,setInboxSeller]=useState("SYNTHETIC_SELLER_202");
- const pricing=useMemo(()=>{try{return asking?priceListing(asking):null}catch{return null}},[asking]);
- function submit(e){
-  e.preventDefault();setMessage("");
-  try{
-   const listing=createDemoListing({askingPrice:asking,date,confirmed:consent,sequence:listings.length+1});
-   setListings(prev=>[listing,...prev]);setConsent(false);
-   setMessage("Listing request saved in this demo only. A confirmation email preview is ready below; no message was sent.");
-  }catch(err){setMessage(err.message==="SELLER_CONFIRMATION_REQUIRED"?"Check the seller authorization box.":"Enter a valid sale date and asking price.");}
+import React,{useState,useEffect} from 'react';
+import './skinAppCommerce.css';
+const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n/100);
+export default function SkinAppCommerce({sessionToken,onBack}){
+ const [tab,setTab]=useState('sell'),[amount,setAmount]=useState(''),[bid,setBid]=useState(''),[selected,setSelected]=useState(''),[query,setQuery]=useState(''),[data,setData]=useState({listings:[],offers:[]}),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
+ async function call(body){
+  const r=await fetch('https://ajine-nft-api.onrender.com/api/skin/test/market',{method:'POST',headers:{Authorization:'Bearer '+sessionToken,'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(45000)});
+  if(r.status===401)throw Error('Session expired. Return to My Account and sign in again.');
+  const j=await r.json();if(!r.ok||!j.ok)throw Error('Marketplace request failed.');return j;
  }
- function confirm(id){
-  setListings(prev=>prev.map(item=>item.id===id?confirmDemoListing(item):item));
-  setMessage("Email confirmation simulated. No backend listing was published or transferred.");
+ async function run(body={action:'read'}){
+  setBusy(true);setMessage('');
+  try{const result=await call(body);if(body.action==='read')setData(result);else{setMessage(result.email==='pending'?'Saved. Email delivery pending; do not resubmit.':result.email==='provider_accepted'?'Saved. Notification accepted by email provider.':'Test listing published.');setData(await call({action:'read'}));setAmount('');setBid('');}}
+  catch(e){setMessage(e.message);}finally{setBusy(false);}
  }
- const latest=listings[0]||null;
- const inboxOffers=sellerInbox.filter(notice=>notice.recipient===inboxSeller);
- function respond(id,decision){
-  setBids(prev=>prev.map(bid=>bid.id===id?respondToDemoBid(bid,decision):bid));
-  setSellerInbox(prev=>prev.map(note=>note.bidId===id?{...note,read:true,status:decision+"_by_seller_demo"}:note));
-  setMessage("Seller response simulated. Buyer status updated in demo. No email, payment or NFT transfer.");
- }
- const search=searchDemoListings([...DEMO_MARKET_LISTINGS,...listings],query);
- const selected=search.find(item=>item.id===selectedId)||null;
- const offerPrice=useMemo(()=>{try{return bidAmount?priceListing(bidAmount):null}catch{return null}},[bidAmount]);
- function submitBid(e){
-  e.preventDefault();
-  try{
-   const bid=submitDemoBid(selected,bidAmount,bids.length+1);
-   const notice=makeDemoSellerOfferNotice(bid,selected);
-   setBids(prev=>[bid,...prev]);setSellerInbox(prev=>[notice,...prev]);setBidAmount("");
-   setMessage("Bid recorded in this mock. A seller inbox entry and email preview were generated; no email was sent.");
-  }catch{setMessage("Select a valid listing and enter a positive dollar bid.");}
- }
- return <div className="sw-commerce">
-  <small>AJINE SKIN APP / MARKETPLACE LAB</small>
-  <h2>Buy &amp; Sell NFT Slabs</h2>
-  <p>Mock resale flow for the physical slab linked to an existing NFT. No real listing, checkout, email or transfer takes place.</p>
-  <div className="sw-market-tabs"><button type="button" className={tab==="sell"?"selected":""} onClick={()=>setTab("sell")}>Sell</button><button type="button" className={tab==="buy"?"selected":""} onClick={()=>setTab("buy")}>Buy / Search</button><button type="button" className={tab==="inbox"?"selected":""} onClick={()=>setTab("inbox")}>Seller Inbox ({sellerInbox.length})</button><button type="button" className={tab==="sales"?"selected":""} onClick={()=>setTab("sales")}>Sales Team Queue</button></div>
-  {tab==="sell"&&<form className="sw-market-form" onSubmit={submit}>
-   <div className="sw-market-item"><strong>{MOCK_NFT.slabReference}</strong><small>{MOCK_NFT.copyNumber} · Synthetic NFT · Not chain verified</small></div>
-   <label htmlFor="sw-market-date">Proposed sale date</label>
-   <input id="sw-market-date" type="date" value={date} onChange={e=>setDate(e.target.value)} required/>
-   <label htmlFor="sw-market-price">Seller asking price (USD)</label>
-   <input id="sw-market-price" type="number" min="0.01" step="0.01" value={asking} onChange={e=>setAsking(e.target.value)} placeholder="e.g. 450.00" required/>
-   {pricing&&<div className="sw-market-pricing">
-    <div><span>Asking price</span><b>{dollars(pricing.askCents)}</b></div>
-    <div><span>{pricing.tier==="seller_direct"?"Added fee":pricing.tier==="buyer_service_fee"?"Buyer service fee":"Provisional AJINE commission (22%)"}</span><b>{dollars(pricing.feeCents)}</b></div>
-    <div className="sw-market-total"><span>Buyer-visible total</span><b>{dollars(pricing.buyerCents)}</b></div>
-    <p>{pricing.tier==="seller_direct"?"Below $300: after seller confirmation, arrange transfer directly with the buyer.":pricing.tier==="buyer_service_fee"?"$300–$700: buyer search displays asking price plus $25.":"Above $700: buyer total uses asking price plus provisional 22% AJINE commission; sales team review required before publication."}</p>
-   </div>}
-   <label className="sw-market-check"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/><span>Yes, I want to post this card for sale. I authorize this listing request and understand confirmation is required.</span></label>
-   <button type="submit" disabled={!pricing||!date||!consent}>Request Sale Listing (Demo)</button>
-  </form>}
-  {message&&<div className="sw-market-msg" role="status">{message}</div>}
-  {tab==="sell"&&latest&&<div className="sw-market-item">
-   <small>SIMULATED SELLER EMAIL</small><strong>Confirm your NFT slab listing</strong>
-   <p>Listing {latest.id} · {formatDate(latest.requestedDate)} · Asking {dollars(latest.askCents)} · Buyer total {dollars(latest.buyerCents)}</p>
-   <small>Status: {latest.status.replaceAll("_"," ")} · Email: {latest.confirmationEmail.replaceAll("_"," ")}</small>
-   {latest.confirmationEmail==="preview_not_sent"&&<button type="button" onClick={()=>confirm(latest.id)}>Simulate Seller Email Confirmation</button>}
-  </div>}
-  {tab==="buy"&&<div className="sw-market-form">
-   <label htmlFor="sw-buy-query">Search NFT slabs</label>
-   <input id="sw-buy-query" value={query} onChange={e=>{setQuery(e.target.value);setSelectedId("");}} placeholder="Search Beta Max, card, or listing ID"/>
-   <small>Sample catalog plus seller-confirmed mock listings. Sales-team pending cards are withheld.</small>
-   <p>{search.length} matching mock listing{search.length===1?"":"s"}</p>
-   {search.length?search.map(item=><div key={item.id} className="sw-market-item">
-    <strong>{item.title}</strong><small>{item.id} · {item.nft}</small>
-    <p>Buyer price: <b>{dollars(item.buyerCents)}</b></p>
-    <button type="button" onClick={()=>{setSelectedId(item.id);setBidAmount("");setMessage("");}}>View Card &amp; Enter Bid</button>
-   </div>):<p>No matching demo cards. Try searching Beta Max or clear the search.</p>}
-   {selected&&<div className="sw-market-item">
-    <small>SELECTED NFT SLAB / DEMO</small><strong>{selected.title}</strong>
-    <p>Asking {dollars(selected.askCents)} + fee {dollars(selected.feeCents)}</p>
-    <p>Buyer-visible total: <b>{dollars(selected.buyerCents)}</b></p>
-    <form className="sw-market-form" onSubmit={submitBid}>
-     <label htmlFor="sw-market-bid">Your bid in USD (before fees)</label>
-     <input id="sw-market-bid" type="number" min="0.01" step="0.01" value={bidAmount} onChange={e=>setBidAmount(e.target.value)} placeholder="Your offer" required/>
-     {offerPrice&&<div className="sw-market-pricing">
-      <div><span>Bid</span><b>{dollars(offerPrice.askCents)}</b></div>
-      <div><span>Estimated fee</span><b>{dollars(offerPrice.feeCents)}</b></div>
-      <div className="sw-market-total"><span>Estimated buyer total</span><b>{dollars(offerPrice.buyerCents)}</b></div>
-     </div>}
-     <button type="submit" disabled={!offerPrice}>Submit Bid (Demo)</button>
-    </form>
-   </div>}
-   {bids.length>0&&<div className="sw-market-item"><strong>My Bids · Demo</strong>
-    {bids.map(bid=><p key={bid.id}>{bid.id} · {bid.listingId} · Bid {dollars(bid.offerCents)} · {bid.status.replaceAll("_"," ")}</p>)}
-   </div>}
-  </div>}
-  {tab==="inbox"&&<div className="sw-market-form">
-    <strong>Seller Offers Inbox · Demo</strong>
-    <p>Choose a simulated seller account to view only its incoming offers. This is a preview, not real authentication.</p>
-    <label htmlFor="sw-seller-account">Demo seller account</label>
-    <select id="sw-seller-account" value={inboxSeller} onChange={e=>setInboxSeller(e.target.value)}>
-     {[...new Set([...DEMO_MARKET_LISTINGS,...listings].map(x=>x.seller))].map(id=><option key={id} value={id}>{id}</option>)}
-    </select>
-    <p>{inboxOffers.length} offer notification{inboxOffers.length===1?"":"s"}</p>
-    {inboxOffers.length?inboxOffers.map(note=>{
-     const bid=bids.find(x=>x.id===note.bidId);
-     return <div className="sw-market-item" key={note.id}>
-      <small>IN-APP OFFER · {note.id}</small>
-      <strong>{note.title}</strong>
-      <p>{note.card} · Listing {note.listingId}</p>
-      <p>Buyer bid: <b>{dollars(note.offerCents)}</b></p>
-      <small>Response: {note.status.replaceAll("_"," ")} · No money collected</small>
-      <div className="sw-market-msg"><small>SELLER EMAIL PREVIEW · NOT SENT</small><p>Subject: New offer on your AJINE NFT slab</p><p>A buyer has offered {dollars(note.offerCents)} for {note.card}. Open your Skin App inbox to review. No transfer or sale has happened.</p></div>
-      {bid?.status==="pending_seller_response_demo"&&<div className="sw-market-tabs">
-       <button type="button" onClick={()=>respond(bid.id,"accepted")}>Accept Offer (Demo)</button>
-       <button type="button" onClick={()=>respond(bid.id,"declined")}>Decline Offer (Demo)</button>
-      </div>}
-      {bid?.status==="accepted_by_seller_demo"&&<p>Accepted in demo — transfer arrangements remain pending. No payment, agreement or ownership transfer occurred.</p>}
-     </div>;
-    }):<p>No bids for this seller yet. Go to Buy / Search, open a card and submit a demo bid.</p>}
-   </div>}
-  {tab==="sales"&&<div className="sw-market-form">
-   <strong>Internal sales-team review queue (mock)</strong>
-   <p>Above-$700 requests enter this private queue before they can be published. A real backend write and sales-team routing require authenticated ownership and server-side authorization.</p>
-   {listings.filter(x=>x.salesReview).length?listings.filter(x=>x.salesReview).map(item=><div key={item.id} className="sw-market-item"><strong>{item.id} · Review required</strong><small>Seller {item.seller} · {item.nft}</small><p>Ask {dollars(item.askCents)} + commission {dollars(item.feeCents)} = Buyer price {dollars(item.buyerCents)}</p><small>Seller email: {item.confirmationEmail.replaceAll("_"," ")} · Backend: not posted</small></div>):<p>No requests above $700 yet.</p>}
-  </div>}
-  <p className="sw-market-note">Test data is held in this page only and disappears on reload. No seller email has been sent. Commission is provisional pending business approval.</p>
-  <button type="button" className="sw-market-back" onClick={onBack}>Back to NFT Scanner</button>
- </div>;
+ useEffect(()=>{run();},[sessionToken]);
+ const incoming=data.offers.filter(o=>o.incoming);
+ return <div className="sw-commerce"><small>AJINE SKIN APP / MARKETPLACE LAB</small><h2>Buy &amp; Sell NFT Slabs</h2><p>Test cards only. Real account bids and email notifications. No payment or ownership transfer.</p>
+ <div className="sw-market-tabs">{[['sell','Sell'],['buy','Buy / Search'],['inbox','Seller Inbox ('+incoming.length+')'],['bids','My Bids']].map(([k,label])=><button key={k} disabled={busy} className={tab===k?'selected':''} onClick={()=>{setTab(k);run();}}>{label}</button>)}</div>
+ <button disabled={busy} onClick={()=>run()}>Refresh</button>
+ {message&&<p role="status">{message}</p>}
+ {tab==='sell'&&<form className="sw-market-form" onSubmit={e=>{e.preventDefault();run({action:'list',amount});}}><div className="sw-market-item"><strong>Beta Max — Test Slab</strong><p>Placeholder card; ownership not verified.</p></div><label>Asking price (USD)</label><input type="number" min=".01" step=".01" required value={amount} onChange={e=>setAmount(e.target.value)}/><button disabled={busy}>Publish Test Listing</button>{data.listings.filter(l=>l.mine).map(l=><p key={l.id}>{l.title} · {money(l.ask_cents)} · {l.id}</p>)}</form>}
+ {tab==='buy'&&<div className="sw-market-form"><input placeholder="Search test cards" value={query} onChange={e=>setQuery(e.target.value)}/>{data.listings.filter(l=>!l.mine&&(l.title+' '+l.id).toLowerCase().includes(query.toLowerCase())).map(l=><div className="sw-market-item" key={l.id}><strong>{l.title}</strong><p>{money(l.ask_cents)} · Test card</p><button disabled={busy} onClick={()=>setSelected(l.id)}>View Card &amp; Enter Bid</button>{selected===l.id&&<form onSubmit={e=>{e.preventDefault();run({action:'bid',id:l.id,amount:bid});}}><label>Bid (USD)</label><input type="number" min=".01" step=".01" required value={bid} onChange={e=>setBid(e.target.value)}/><button disabled={busy}>Submit Test Bid</button></form>}</div>)}</div>}
+ {(tab==='inbox'||tab==='bids')&&<div className="sw-market-form">{data.offers.filter(o=>tab==='inbox'?o.incoming:!o.incoming).map(o=><div key={o.id} className="sw-market-item"><strong>{o.title}</strong><p>{money(o.bid_cents)} · {o.status}</p>{o.incoming&&o.status==='pending'&&<div className="sw-market-tabs">{['accepted','declined'].map(d=><button key={d} disabled={busy} onClick={()=>run({action:'respond',id:o.id,decision:d})}>{d==='accepted'?'Accept':'Decline'}</button>)}</div>}</div>)}</div>}
+ <button className="sw-market-back" onClick={onBack}>Back to My Account</button></div>;
 }
