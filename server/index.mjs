@@ -1,3 +1,4 @@
+import { sendSkinLabConfirmation } from './skinLabConfirmation.mjs';
 import {decodePipeline3Customer} from './pipeline3CustomerReceiver.mjs';
 import {marketplaceEmailReadiness,sendMarketplaceEmail,buildMarketplaceTestEmail} from "./marketplaceResend.mjs";
 import {readDropIntake} from "./arenaDropIntake.mjs";
@@ -98,7 +99,7 @@ createServer(async (req, res) => {
   }
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
-    if (path === '/api/skin/test/account-match') {
+    if (path === '/api/skin/test/account-match' || path === '/api/skin/test/send-confirmation') {
       // Operator-only lab lookup; never enable public email-to-name discovery.
       const origin=process.env.AJINE_SKIN_TEST_ORIGIN;
       if(!origin || req.headers.origin!==origin){json(res,403,{ok:false});return;}
@@ -114,6 +115,10 @@ createServer(async (req, res) => {
       if(expected.length<32||supplied.length!==bearer.length||!timingSafeEqual(supplied,bearer)){json(res,401,{ok:false});return;}
       try {
         const body=await readJson(req);
+        if(path === '/api/skin/test/send-confirmation'){
+          const result=await sendSkinLabConfirmation(body.email);
+          json(res,result.status,{ok:result.status===200});return;
+        }
         const customer=await resolveRegisteredSkinCustomer(body.email);
         if(!customer){json(res,404,{ok:false});return;}
         json(res,200,{ok:true,firstName:customer.firstName,lastName:customer.lastName});
