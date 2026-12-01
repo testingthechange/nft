@@ -7,7 +7,7 @@ import {syncCampaign} from './arenaCampaignSync.mjs';
 import { readArenaCampaign } from './arenaCampaignRead.mjs';
 import {validateNftScan} from './publicNftScanner.mjs';
 import { timingSafeEqual } from 'node:crypto';
-import { registerEncryptedCustomer } from './encryptedCustomerRegistration.mjs';
+import { registerEncryptedCustomer, resolveRegisteredSkinCustomer } from './encryptedCustomerRegistration.mjs';
 import { runFirstBetaMint, recoverFirstBetaReturn , recoverVerifiedBetaReturn} from './nftBetaMintExecution.mjs';
 import { buildFirstBetaMetadata } from './nftBetaMetadataEndpoint.mjs';
 import { checkBlockRadiusPreMint } from './nftBetaPreMintCheck.mjs';
@@ -98,6 +98,28 @@ createServer(async (req, res) => {
   }
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
+    if (path === '/api/skin/test/account-match') {
+      // Operator-only lab lookup; never enable public email-to-name discovery.
+      const origin=process.env.AJINE_SKIN_TEST_ORIGIN;
+      if(!origin || req.headers.origin!==origin){json(res,403,{ok:false});return;}
+      res.setHeader('Access-Control-Allow-Origin',origin);
+      res.setHeader('Vary','Origin');
+      res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');
+      res.setHeader('Access-Control-Allow-Methods','POST, OPTIONS');
+      if(req.method==='OPTIONS'){res.writeHead(204);res.end();return;}
+      if(req.method!=='POST'){json(res,405,{ok:false});return;}
+      const expected=Buffer.from(process.env.AJINE_SKIN_TEST_TOKEN||'');
+      const supplied=Buffer.from(String(req.headers.authorization||''));
+      const bearer=Buffer.from('Bearer '+expected.toString());
+      if(expected.length<32||supplied.length!==bearer.length||!timingSafeEqual(supplied,bearer)){json(res,401,{ok:false});return;}
+      try {
+        const body=await readJson(req);
+        const customer=await resolveRegisteredSkinCustomer(body.email);
+        if(!customer){json(res,404,{ok:false});return;}
+        json(res,200,{ok:true,firstName:customer.firstName,lastName:customer.lastName});
+      } catch {json(res,503,{ok:false});}
+      return;
+    }
     if (path === '/api/marketplace/email/test') {
       // Explicit operator-only test; NEVER accepts recipient, subject, or body from client.
       // This endpoint cannot be used to send bid/listing mail from the synthetic UI.
