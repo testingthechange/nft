@@ -1,8 +1,8 @@
 import React,{useState,useEffect} from 'react';
 import './skinAppCommerce.css';
 const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n/100);
-export default function SkinAppCommerce({sessionToken,onBack}){
- const [tab,setTab]=useState('sell'),[amount,setAmount]=useState(''),[bid,setBid]=useState(''),[selected,setSelected]=useState(''),[query,setQuery]=useState(''),[data,setData]=useState({listings:[],offers:[]}),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
+export default function SkinAppCommerce({sessionToken,onBack,initialTab="sell"}){
+ const [tab,setTab]=useState(initialTab),[amount,setAmount]=useState(''),[bid,setBid]=useState(''),[selected,setSelected]=useState(''),[query,setQuery]=useState(''),[data,setData]=useState({listings:[],offers:[]}),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
  async function call(body){
   const r=await fetch('https://ajine-nft-api.onrender.com/api/skin/test/market',{method:'POST',headers:{Authorization:'Bearer '+sessionToken,'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(45000)});
   if(r.status===401)throw Error('Session expired. Return to My Account and sign in again.');
