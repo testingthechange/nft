@@ -682,9 +682,11 @@ createServer(async (req, res) => {
         json(res,422,{ok:false,error:'customer_gathering_incomplete'});return;
       }
       try{
+        const profileLanded=['registeredEmail','registeredName'].every(key=>board.groups.customer[key]?.status==='ready');
         const receipt=await registerEncryptedCustomer(result.record);
+        console.info('AJINE_CUSTOMER_PROFILE_DELIVERY',JSON.stringify({profileLanded,stored:true}));
         console.info('AJINE_CUSTOMER_REGISTRY_PASS',JSON.stringify({stored:true,outcome:receipt.outcome}));
-        json(res,200,{ok:true,stored:true,outcome:receipt.outcome,customer_slots_landed:true});
+        json(res,200,{ok:true,stored:true,outcome:receipt.outcome,customer_slots_landed:true,customer_profile_landed:profileLanded});
       }catch{
         console.warn('AJINE_CUSTOMER_REGISTRY_HELD');
         json(res,503,{ok:false,stored:false,error:'customer_registry_not_confirmed'});
@@ -712,9 +714,11 @@ createServer(async (req, res) => {
       ) : null;
       const allLanded = board && Object.values(landing).every(entry => entry.status === "ready");
       const customerLanded = Boolean(board && ['clerkUserId','clerkIssuer'].every(key => board.groups.customer[key]?.status === 'ready'));
+      const profileLanded = Boolean(board && ['registeredEmail','registeredName'].every(key => board.groups.customer[key]?.status === 'ready'));
+      console.info("AJINE_CUSTOMER_PROFILE_GATHERING", JSON.stringify({emailReady:board?.groups.customer.registeredEmail.status === 'ready',nameReady:board?.groups.customer.registeredName.status === 'ready'}));
       if(customerLanded) console.info("AJINE_CUSTOMER_GATHERING_PASS", JSON.stringify({slots:2,stored:false}));
       json(res, result.ok ? 200 : 422, result.ok
-        ? {ok:true, schema_version:1, validated:true, customer_slots_landed:customerLanded,
+        ? {ok:true, schema_version:1, validated:true, customer_slots_landed:customerLanded, customer_profile_landed:profileLanded,
           pipeline:"pipeline_1", gathering_board_version:board.version,
           gathering_board_mode:board.mode,
           registration_slots:landing, all_six_slots_landed:allLanded,
