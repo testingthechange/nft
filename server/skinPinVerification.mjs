@@ -41,3 +41,15 @@ export async function verifySkinPin(id,code){
   }catch(e){await db.query('ROLLBACK');throw e;}
  });
 }
+
+export async function readSkinSession(token){
+ if(typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))return null;
+ return withMarketplaceDatabase(async db=>{
+  const {rows}=await db.query('SELECT account_id,expires_at FROM ajine_private.skin_email_sessions WHERE token_hash=$1 AND expires_at>now()',[hash(token)]);
+  return rows[0]?{accountId:rows[0].account_id,expiresAt:rows[0].expires_at}:null;
+ });
+}
+export async function revokeSkinSession(token){
+ if(typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))return;
+ await withMarketplaceDatabase(db=>db.query('DELETE FROM ajine_private.skin_email_sessions WHERE token_hash=$1',[hash(token)]));
+}
