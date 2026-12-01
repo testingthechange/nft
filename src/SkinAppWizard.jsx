@@ -13,6 +13,9 @@ const Button = ({children,onClick,secondary=false,disabled=false,type="button"})
 export default function SkinAppWizard(){
  const [step,setStep]=useState(0);
  const [email,setEmail]=useState("");
+ const [labToken,setLabToken]=useState("");
+ const [customerName,setCustomerName]=useState("");
+ const [lookupBusy,setLookupBusy]=useState(false);
  const [enableBiometric,setEnableBiometric]=useState(false);
  const [method,setMethod]=useState("email");
  const [code,setCode]=useState("");
@@ -25,7 +28,7 @@ export default function SkinAppWizard(){
  const [scanRegister,setScanRegister]=useState([]);
  const [ownerAlerts,setOwnerAlerts]=useState([]);
  const [scanAlertEnabled,setScanAlertEnabled]=useState(true);
- const reset=()=>{setStep(0);setEmail("");setEnableBiometric(false);setMethod("email");setCode("");setDevice("My phone");setScannerId("");setScannerResult(null);setScanBusy(false);setScanScenario("owner");setScanRegister([]);setOwnerAlerts([]);setScanAlertEnabled(true);setError("");};
+ const reset=()=>{setLabToken("");setCustomerName("");setStep(0);setEmail("");setEnableBiometric(false);setMethod("email");setCode("");setDevice("My phone");setScannerId("");setScannerResult(null);setScanBusy(false);setScanScenario("owner");setScanRegister([]);setOwnerAlerts([]);setScanAlertEnabled(true);setError("");};
  const next=n=>{setStep(n);setError("");};
  async function checkNft(raw){
   if(scanBusy)return;
@@ -67,10 +70,17 @@ export default function SkinAppWizard(){
     scanScenario==="other"?"Simulated NFT is valid but the scanning person is not the registered owner. This is not evidence of theft.":"Ownership could not be confirmed in this synthetic scenario. No confirmation issued."
   });
  }
- function lookup(e){
+ async function lookup(e){
   e.preventDefault();
   if(!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email.trim())){setError("Enter a valid email address.");return;}
-  next(1);
+  if(lookupBusy)return;
+  setLookupBusy(true);setCustomerName("");setError("");
+  try {
+   const response=await fetch("https://ajine-nft-api.onrender.com/api/skin/test/account-match",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+labToken},body:JSON.stringify({email:email.trim()}),cache:"no-store",credentials:"omit",signal:AbortSignal.timeout(15000)});
+   const data=await response.json();
+   if(!response.ok||data.ok!==true||typeof data.firstName!=="string"||typeof data.lastName!=="string")throw Error("LOOKUP_FAILED");
+   setCustomerName(data.firstName+" "+data.lastName);next(1);
+  }catch{setError("Registry lookup unavailable. Check lab access and registered email.");}finally{setLookupBusy(false);setLabToken("");}
  }
  function verify(e){
   e.preventDefault();
@@ -78,14 +88,14 @@ export default function SkinAppWizard(){
   next(3);
  }
  return <section className="sw-page">
-  <div className="sw-header"><span className="section-label">AJINE NFT / APP LAB</span><span className="sw-badge">INTERACTIVE MOCK · NO LIVE DATA</span></div>
-  <div className="sw-intro"><div><h1>Every identity<br/>has a <em>story.</em></h1><p>Enter your registered email to preview Skin App setup. Account lookup and PIN verification will be enabled only after the NFT customer registry can securely match that email.</p></div><div className="sw-sample"><small>ACCOUNT SETUP PREVIEW</small><strong>Registered email only</strong><p>Account 1 and Account 2 can enter their own emails. No live account lookup or email delivery occurs yet.</p><small>Identity verification not active</small></div></div>
+  <div className="sw-header"><span className="section-label">AJINE NFT / APP LAB</span><span className="sw-badge">OPERATOR LAB · REGISTRY LOOKUP</span></div>
+  <div className="sw-intro"><div><h1>Every identity<br/>has a <em>story.</em></h1><p>Enter your registered email to preview Skin App setup. Account lookup and PIN verification will be enabled only after the NFT customer registry can securely match that email.</p></div><div className="sw-sample"><small>ACCOUNT SETUP PREVIEW</small><strong>Registered email only</strong><p>Account 1 and Account 2 can enter their own emails. Operator-authorized registry lookup only. No email delivery occurs yet.</p><small>Identity verification not active</small></div></div>
   <div className="sw-layout">
    <div className="sw-phone"><div className="sw-notch"/><div className="sw-phone-heading"><span className="sw-mark">A</span><b>AJINE</b><small>SKIN APP · PREVIEW</small></div>
     <div className="sw-progress"><span>{step===6?"SKIN APP / BUY & SELL":step===5?"SKIN APP / SCANNER":"SETUP STEP "+(step+1)+" OF 5"}</span><div><i style={{width:step>=5?"100%":(step+1)*20+"%"}}/></div></div>
     <div className="sw-content" aria-live="polite">
-     {step===0&&<form onSubmit={lookup} className="sw-form"><small>01 / FIND ACCOUNT</small><h2>Let's find your registration.</h2><p>Enter the email used on Third Party. This preview does not yet check the NFT customer registry.</p><label htmlFor="sw-email">Email address</label><input id="sw-email" type="email" autoComplete="email" value={email} onChange={e=>{setEmail(e.target.value);setError("");}} placeholder="Email address" required/><Button type="submit">Find my account →</Button></form>}
-     {step===1&&<div className="sw-form"><small>02 / ACCOUNT MATCH</small><h2>Is this you?</h2><p>We will show your registered name here once your email is securely matched with an NFT customer record.</p><div className="sw-match"><span>?</span><div><b>Registered name unavailable</b><small>Account match not connected · NO IDENTITY VERIFIED</small></div></div><p>If this is you, we will send a confirmation email to your registered address after the secure lookup is connected.</p><div className="sw-note"><strong>Privacy Notice</strong><p>AJINE protects user privacy. During account verification, we will securely check registration information to confirm your account and send a confirmation email. Private customer information is not displayed publicly.</p></div><Button disabled>Yes, send confirmation email</Button><Button secondary onClick={()=>next(0)}>No, that is not me</Button><p>Confirmation is unavailable until the registered customer name and email are connected. No email has been sent.</p></div>}
+     {step===0&&<form onSubmit={lookup} className="sw-form"><small>01 / FIND ACCOUNT</small><h2>Let's find your registration.</h2><p>Enter the email used on Third Party. This operator-only preview checks the NFT customer registry.</p><label htmlFor="sw-email">Email address</label><input id="sw-email" type="email" autoComplete="email" value={email} onChange={e=>{setEmail(e.target.value);setError("");}} placeholder="Email address" required/><label htmlFor="sw-lab-token">Lab access token</label><input id="sw-lab-token" type="password" autoComplete="off" value={labToken} onChange={e=>setLabToken(e.target.value)} required/><Button type="submit" disabled={lookupBusy}>{lookupBusy?"Checking registry…":"Find my account →"}</Button></form>}
+     {step===1&&<div className="sw-form"><small>02 / ACCOUNT MATCH</small><h2>Is this you?</h2><p>Registered name retrieved from the NFT Customer Registry.</p><div className="sw-match"><span>?</span><div><b>{customerName}</b><small>Registry match · Mailbox ownership not verified</small></div></div><p>If this is you, we will send a confirmation email to your registered address after the secure lookup is connected.</p><div className="sw-note"><strong>Privacy Notice</strong><p>AJINE protects user privacy. During account verification, we will securely check registration information to confirm your account and send a confirmation email. Private customer information is not displayed publicly.</p></div><Button disabled>Yes, send confirmation email</Button><Button secondary onClick={()=>next(0)}>No, that is not me</Button><p>Email confirmation is not enabled in this lab test. No email has been sent.</p></div>}
      {step===2&&<div className="sw-form"><small>03 / CONTACT VERIFICATION</small><h2>Choose a verification method.</h2><p>These are simulated options. No real email or SMS is sent, and your entered email is not registered for notifications.</p><div className="sw-methods"><button type="button" aria-pressed={method==="email"} className={method==="email"?"selected":""} onClick={()=>{setMethod("email");setCode("");}}>Email<small>Preview only · No email sent</small></button><button type="button" aria-pressed={method==="sms"} className={method==="sms"?"selected":""} onClick={()=>{setMethod("sms");setCode("");}}>SMS<small>••• ••• 0187</small></button></div><form onSubmit={verify} className="sw-form"><div className="sw-code">DEMO CODE <b>{DEMO_CODE}</b><small>No message sent</small></div><label htmlFor="sw-code">Enter six-digit code</label><input id="sw-code" inputMode="numeric" placeholder="••••••" maxLength={6} value={code} onChange={e=>{setCode(e.target.value.replace(/\D/g,"").slice(0,6));setError("");}}/><Button type="submit">Verify →</Button></form></div>}
      {step===3&&<form className="sw-form" onSubmit={e=>{e.preventDefault();if(!device.trim()){setError("Enter a device nickname.");return;}next(4);}}><small>04 / DEVICE SETUP</small><h2>Make this device yours.</h2><p>Preview device enrollment. A real app would use a device-bound key and optional biometric passkey.</p><label htmlFor="sw-device">Device nickname</label><input id="sw-device" maxLength={50} value={device} onChange={e=>{setDevice(e.target.value);setError("");}}/><label className="sw-biometric"><input type="checkbox" checked={enableBiometric} onChange={e=>setEnableBiometric(e.target.checked)}/><span>Enable Face ID or fingerprint for future logins (optional)</span></label><div className="sw-note">{enableBiometric?"Simulated biometric preference only. The actual Skin App will offer a device passkey after identity verification.":"You can skip biometrics and use another secure login method later."} No fingerprint, passkey, hardware identifier, or device data is collected.</div><Button type="submit">Authorize demo device →</Button></form>}
      {step===4&&<div className="sw-form sw-done"><div className="sw-check">✓</div><small>05 / DEMO COMPLETE</small><h2>Your AJINE app is ready.</h2><p>In production, verified ownership would unlock only the customer's authorized collection.</p><div className="sw-summary"><small>CUSTOMER ID</small><b>AJINE-CUSTOMER-DEMO-001</b><small>DEMO DEVICE</small><b>{device}</b><small>BIOMETRIC LOGIN</small><b>{enableBiometric?"Preference selected · Not activated":"Skipped · Can enable later"}</b><small>COLLECTION</small><b>Preview only · No live assets</b></div><Button onClick={()=>next(5)}>Complete Setup → Open Scanner</Button><Button secondary onClick={reset}>Reset Setup</Button></div>}
@@ -130,8 +140,8 @@ export default function SkinAppWizard(){
      {error&&<p className="sw-error" role="alert">{error}</p>}
     </div><div className="sw-phone-foot">● &nbsp; SECURE IDENTITY · PROVENANCE</div>
    </div>
-   <aside className="sw-sidebar"><div className="sw-steps">{STEPS.map((title,i)=><div className={"sw-step "+(i===step?"current":i<step?"complete":"")} key={title}><span>{i<step?"✓":String(i+1).padStart(2,"0")}</span><div><b>{title}</b><small>{["Email entry · Lookup pending","Confirm possible match","Email or SMS code","Device setup · Optional biometrics","Complete setup and open scanner","NFT-only registry validation","Mock Buy & Sell workflows"][i]}</small></div></div>)}</div><div className="sw-panel"><small className="section-label">REAL INTEGRATION / LATER</small><h3>Independent identity, shared provenance.</h3><p>Third Party registration is already delivered through NFT Gathering to the encrypted AJINE Customer Registry. The future app will have its own login and link to that permanent customer ID.</p><p><b>Not yet connected:</b> encrypted name/contact lookup, AJINE Resend verification email, SMS provider, and device-bound login.</p></div><div className="sw-actions">{step>0&&step<4&&<Button secondary onClick={()=>next(step-1)}>← Back</Button>}<Button secondary onClick={reset}>Reset wizard</Button></div></aside>
+   <aside className="sw-sidebar"><div className="sw-steps">{STEPS.map((title,i)=><div className={"sw-step "+(i===step?"current":i<step?"complete":"")} key={title}><span>{i<step?"✓":String(i+1).padStart(2,"0")}</span><div><b>{title}</b><small>{["Email entry · Lookup pending","Confirm possible match","Email or SMS code","Device setup · Optional biometrics","Complete setup and open scanner","NFT-only registry validation","Mock Buy & Sell workflows"][i]}</small></div></div>)}</div><div className="sw-panel"><small className="section-label">REAL INTEGRATION / LATER</small><h3>Independent identity, shared provenance.</h3><p>Third Party registration is already delivered through NFT Gathering to the encrypted AJINE Customer Registry. The future app will have its own login and link to that permanent customer ID.</p><p><b>Not yet connected:</b> AJINE Resend verification email, SMS provider, and device-bound login.</p></div><div className="sw-actions">{step>0&&step<4&&<Button secondary onClick={()=>next(step-1)}>← Back</Button>}<Button secondary onClick={reset}>Reset wizard</Button></div></aside>
   </div>
-  <p className="sw-disclaimer">SETUP MOCK — No real customer login occurs. NFT scanner ID lookup reads NFT registry status but does not verify current ownership or live Polygon transactions. No private owner information is shown.</p>
+  <p className="sw-disclaimer">SETUP MOCK — No real customer login occurs. NFT scanner ID lookup reads NFT registry status but does not verify current ownership or live Polygon transactions. Registry names are available only through operator-authorized lab lookup.</p>
  </section>;
 }
