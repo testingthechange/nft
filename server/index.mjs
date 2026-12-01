@@ -1,4 +1,4 @@
-import { issueSkinPin, verifySkinPin } from './skinPinVerification.mjs';
+import { issueSkinPin, verifySkinPin, readSkinSession, revokeSkinSession } from './skinPinVerification.mjs';
 import {decodePipeline3Customer} from './pipeline3CustomerReceiver.mjs';
 import {marketplaceEmailReadiness,sendMarketplaceEmail,buildMarketplaceTestEmail} from "./marketplaceResend.mjs";
 import {readDropIntake} from "./arenaDropIntake.mjs";
@@ -99,6 +99,25 @@ createServer(async (req, res) => {
   }
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
+    if (path === '/api/skin/test/session' || path === '/api/skin/test/logout') {
+      const origin=process.env.AJINE_SKIN_TEST_ORIGIN;
+      if(!origin||req.headers.origin!==origin){json(res,403,{ok:false});return;}
+      res.setHeader('Access-Control-Allow-Origin',origin);
+      res.setHeader('Vary','Origin');
+      res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');
+      res.setHeader('Access-Control-Allow-Methods','POST, OPTIONS');
+      if(req.method==='OPTIONS'){res.writeHead(204);res.end();return;}
+      if(req.method!=='POST'){json(res,405,{ok:false});return;}
+      const token=String(req.headers.authorization||'').match(/^Bearer ([a-f0-9]{64})$/)?.[1];
+      if(!token){json(res,401,{ok:false});return;}
+      try{
+        if(path.endsWith('/logout')){await revokeSkinSession(token);json(res,200,{ok:true});return;}
+        const session=await readSkinSession(token);
+        if(!session){json(res,401,{ok:false});return;}
+        json(res,200,{ok:true,...session});
+      }catch{json(res,503,{ok:false});}
+      return;
+    }
     if (path === '/api/skin/test/account-match' || path === '/api/skin/test/send-confirmation' || path === '/api/skin/test/verify-pin') {
       // Operator-only lab lookup; never enable public email-to-name discovery.
       const origin=process.env.AJINE_SKIN_TEST_ORIGIN;
