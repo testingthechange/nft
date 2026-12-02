@@ -16,7 +16,7 @@ export async function skinMarket(accountId,body){
   try{
    let notice=null;
    if(body.action==='list'){
-    await db.query('INSERT INTO ajine_private.skin_lab_listings(id,seller_id,title,ask_cents) VALUES($1,$2,$3,$4)',[randomUUID(),accountId,'Beta Max — Test Slab',cents(body.amount)]);
+    await db.query('INSERT INTO ajine_private.skin_lab_listings(id,seller_id,title,ask_cents) VALUES($1,$2,$3,$4)',[randomUUID(),accountId,(typeof body.title==='string'&&/^(Beta Max — Demo Album [1-3]|Demo Jingle [1-5])$/.test(body.title)?body.title:'Beta Max — Test Slab'),cents(body.amount)]);
    }else if(body.action==='bid'&&uuid.test(body.id||'')){
     const l=(await db.query('SELECT * FROM ajine_private.skin_lab_listings WHERE id=$1 FOR UPDATE',[body.id])).rows[0];
     if(!l||l.seller_id===accountId)throw Error('INVALID_LISTING');
