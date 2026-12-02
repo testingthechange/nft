@@ -1,16 +1,30 @@
-// Pipeline 4: isolated native authentication gateway foundation.
-// No public authentication or customer lookup is enabled in this checkpoint.
+import {requestProvenancePin,verifyProvenancePin,provenanceProfile,revokeProvenanceSession} from './provenanceIdentity.mjs';
+import {createHash,timingSafeEqual} from 'node:crypto';
 export const PROVENANCE_PREFIX='/api/provenance/v1/';
-export function provenanceGateway(req,res,path,json){
+const digest=v=>createHash('sha256').update(v).digest();
+function enabled(){return process.env.AJINE_PROVENANCE_AUTH_ENABLED==='true'&&Boolean(process.env.AJINE_PROVENANCE_TEST_EMAIL?.trim())&&/^[a-f0-9]{64}$/i.test(process.env.AJINE_PROVENANCE_TEST_ACCESS_HASH||'');}
+function pilotAccess(req){const key=req.headers['x-provenance-test-access'];return typeof key==='string'&&key.length>=32&&key.length<=128&&timingSafeEqual(digest(key),Buffer.from(process.env.AJINE_PROVENANCE_TEST_ACCESS_HASH,'hex'));}
+export async function provenanceGateway(req,res,path,json,readJson){
  if(!path.startsWith(PROVENANCE_PREFIX))return false;
- if(path===PROVENANCE_PREFIX+'status'){
-  if(req.method!=='GET'){json(res,405,{ok:false});return true;}
-  json(res,200,{ok:true,version:1,authentication:'inactive'});
-  return true;
- }
- if(['auth/request-pin','auth/verify-pin','auth/profile','auth/logout'].some(route=>path===PROVENANCE_PREFIX+route)){
-  json(res,503,{ok:false,error:'provenance_auth_inactive'});
-  return true;
- }
- json(res,404,{ok:false});return true;
+ const route=path.slice(PROVENANCE_PREFIX.length);
+ if(route==='status'){json(res,req.method==='GET'?200:405,req.method==='GET'?{ok:true,version:1,authentication:enabled()?'controlled':'inactive'}:{ok:false});return true;}
+ const methods={'auth/request-pin':'POST','auth/verify-pin':'POST','auth/profile':'GET','auth/logout':'POST'};
+ if(!Object.hasOwn(methods,route)){json(res,404,{ok:false});return true;}
+ if(!enabled()){json(res,503,{ok:false,error:'provenance_auth_inactive'});return true;}
+ if(req.method!==methods[route]){json(res,405,{ok:false});return true;}
+ if(!pilotAccess(req)){json(res,403,{ok:false});return true;}
+ try{
+ let result;
+ const token=typeof req.headers.authorization==='string'&&req.headers.authorization.startsWith('Bearer ')?req.headers.authorization.slice(7):'';
+ if(route==='auth/request-pin'){
+ const body=await readJson(req);
+ if(typeof body?.email!=='string'||body.email.trim().toLowerCase()!==process.env.AJINE_PROVENANCE_TEST_EMAIL.trim().toLowerCase()){json(res,403,{ok:false});return true;}
+ result=await requestProvenancePin(body.email);
+ }else if(route==='auth/verify-pin'){const body=await readJson(req);result=await verifyProvenancePin(body?.challengeId,body?.code);}
+ else if(route==='auth/profile')result=await provenanceProfile(token);
+ else result=await revokeProvenanceSession(token);
+ const {status,...payload}=result;
+ json(res,status,{ok:status===200,...payload});
+ }catch(e){json(res,[400,413,415].includes(e?.http)?e.http:503,{ok:false});}
+ return true;
 }
