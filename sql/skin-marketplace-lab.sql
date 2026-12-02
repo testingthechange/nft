@@ -14,4 +14,5 @@ CREATE TABLE IF NOT EXISTS ajine_private.skin_lab_mail (
  recipient_id text NOT NULL, kind text NOT NULL CHECK(kind IN ('offer','response')),
  accepted_at timestamptz
 );
+ALTER TABLE ajine_private.skin_lab_listings ADD COLUMN IF NOT EXISTS withdrawn_at timestamptz;
 COMMIT;

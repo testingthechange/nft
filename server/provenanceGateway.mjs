@@ -35,7 +35,7 @@ export async function provenanceGateway(req,res,path,json,readJson){
  const item=a.albums?.find(x=>String(x.registrationId)===String(body.registrationId));
  if(!item){json(res,400,{ok:false});return true;}
  result={status:200,...await skinMarket(p.accountId,{action:'list',amount:body.amount},{registeredAlbum:item})};
- }else if(['read','bid','respond'].includes(body?.action))result={status:200,...await skinMarket(p.accountId,body)};
+ }else if(['read','bid','respond','edit','remove'].includes(body?.action))result={status:200,...await skinMarket(p.accountId,body)};
  else result={status:400};
  }
  else result=await revokeProvenanceSession(token);
