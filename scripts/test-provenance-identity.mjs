@@ -2,15 +2,24 @@ import assert from 'node:assert/strict';
 import {createInterface} from 'node:readline/promises';
 import {requestProvenancePin,verifyProvenancePin,provenanceProfile,revokeProvenanceSession} from '../server/provenanceIdentity.mjs';
 import {resolveRegisteredSkinCustomer} from '../server/encryptedCustomerRegistration.mjs';
+import {marketplaceEmailReadiness} from '../server/marketplaceResend.mjs';
 const email=process.env.PROVENANCE_TEST_EMAIL;
 const rl=createInterface({input:process.stdin,output:process.stdout});
 let token;
+let phase='configuration';
 try{
+ const required=['PROVENANCE_TEST_EMAIL','AJINE_CUSTOMER_REGISTRY_KEY','AJINE_DIRECTUS_TOKEN','AJINE_CUSTOMER_CLERK_ISSUER','AJINE_CAMPAIGN_DATABASE_URL'];
+ const missing=required.filter(key=>!process.env[key]);
+ if(missing.length)throw Error('MISSING_ENV: '+missing.join(', '));
+ const mail=marketplaceEmailReadiness();
+ if(!mail.enabled||!mail.apiKeyPresent||!mail.fromConfigured)throw Error('EMAIL_NOT_CONFIGURED: verify AJINE_MARKETPLACE_EMAIL_ENABLED, RESEND_API_KEY, AJINE_MARKETPLACE_EMAIL_FROM');
+ phase='registry lookup';
  assert.ok(email,'TEST_EMAIL_REQUIRED');
  const expected=await resolveRegisteredSkinCustomer(email);
  assert.ok(expected,'REGISTERED_CUSTOMER_REQUIRED');
  console.log('PASS registered customer');
  assert.equal((await provenanceProfile('0'.repeat(64))).status,401);
+ phase='database and PIN email';
  const challenge=await requestProvenancePin(email);
  assert.equal(challenge.status,200);
  assert.match(challenge.challengeId,/^[a-f0-9]{64}$/);
@@ -19,19 +28,22 @@ try{
  const wrong=code==='000000'?'000001':'000000';
  assert.equal((await verifyProvenancePin(challenge.challengeId,wrong)).status,401);
  console.log('PASS incorrect PIN rejected');
+ phase='PIN verification';
  const verified=await verifyProvenancePin(challenge.challengeId,code);
  assert.equal(verified.status,200);
  token=verified.sessionToken;
  assert.match(token,/^[a-f0-9]{64}$/);
  assert.equal((await verifyProvenancePin(challenge.challengeId,code)).status,401);
  console.log('PASS PIN verified; replay rejected');
+ phase='profile lookup';
  const profile=await provenanceProfile(token);
  assert.equal(profile.status,200);
  assert.ok(profile.firstName===expected.firstName&&profile.lastName===expected.lastName&&profile.email===expected.email,'PROFILE_MISMATCH');
  console.log('PASS registered profile matched');
+ phase='logout';
  await revokeProvenanceSession(token);
  assert.equal((await provenanceProfile(token)).status,401);
  console.log('PASS logout; session rejected');
  console.log('PASS PROVENANCE IDENTITY');
-}catch(e){console.error('FAIL PROVENANCE IDENTITY:',e.code||e.name);process.exitCode=1;}
-finally{rl.close();if(token)await revokeProvenanceSession(token);}
+}catch(e){console.error('FAIL PROVENANCE IDENTITY at '+phase+': '+(e?.message||e?.code||e?.name||'unknown'));process.exitCode=1;}
+finally{rl.close();if(token)try{await revokeProvenanceSession(token);}catch{console.error('WARN cleanup failed');}}
