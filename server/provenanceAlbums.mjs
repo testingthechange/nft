@@ -1,6 +1,7 @@
 // Pipeline 4 only: read existing purchase/copy records, never mutate ownership.
 import {createHmac,createDecipheriv,hkdfSync} from 'node:crypto';
 import {provenanceProfile} from './provenanceIdentity.mjs';
+import {readVerifiedBlockRadiusManifest} from './nftBetaMetadataEndpoint.mjs';
 const base='https://directus-on-nft.onrender.com';
 const fields=['registration_id','album_id','album_copy_number','registered_owner_id','purchase_transaction_id','registration_date'];
 const fail=()=>{throw Error('ALBUM_READBACK_UNAVAILABLE');};
@@ -37,7 +38,15 @@ export async function readProvenanceAlbums(token,{env=process.env,request=fetch,
    seen.add(String(r.registration_id));
    albums.push({registrationId:r.registration_id,albumId:r.album_id,copyNumber:r.album_copy_number,purchaseTransactionId:r.purchase_transaction_id,registrationDate:r.registration_date});
   }
-  if(batch.length<100)return {status:200,albums};
+  if(batch.length<100){
+   if(albums.some(a=>a.albumId==='ALBUM-BETA-share_475784')){
+    try{
+     const manifest=await readVerifiedBlockRadiusManifest({fetcher:request,env});
+     for(const a of albums)if(a.albumId==='ALBUM-BETA-'+manifest.shareId)Object.assign(a,{albumTitle:manifest.albumTitle,artist:manifest.artist,coverUrl:manifest.coverUrl});
+    }catch{ /* Preserve verified purchase records if published artwork is unavailable. */ }
+   }
+   return {status:200,albums};
+  }
  }
  fail();
 }
