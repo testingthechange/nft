@@ -8,7 +8,7 @@ const fail=()=>{throw Error('ALBUM_READBACK_UNAVAILABLE');};
 export async function readProvenanceAlbums(token,{env=process.env,request=fetch,profile=provenanceProfile}={}){
  const p=await profile(token,{internal:true});
  if(p.status!==200)return {status:p.status};
- if(typeof p.accountId!=='string'||p.email!==env.AJINE_PROVENANCE_TEST_EMAIL?.trim().toLowerCase())return {status:403};
+ if(typeof p.accountId!=='string'||typeof p.email!=='string'||![env.AJINE_PROVENANCE_TEST_EMAIL,env.AJINE_PROVENANCE_TEST_EMAIL_2].filter(Boolean).map(v=>v.trim().toLowerCase()).filter(Boolean).includes(p.email.trim().toLowerCase()))return {status:403};
  if(!/^[a-f0-9]{64}$/i.test(env.AJINE_CUSTOMER_REGISTRY_KEY||'')||!env.AJINE_DIRECTUS_TOKEN||!env.AJINE_CUSTOMER_CLERK_ISSUER)fail();
  const key=purpose=>Buffer.from(hkdfSync('sha256',Buffer.from(env.AJINE_CUSTOMER_REGISTRY_KEY,'hex'),Buffer.from('AJINE-CUSTOMER-v1'),Buffer.from(purpose),32));
  const hmac=(purpose,value)=>createHmac('sha256',key(purpose)).update(value).digest('hex');
