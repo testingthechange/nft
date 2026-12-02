@@ -1,0 +1,43 @@
+// Pipeline 4 only: read existing purchase/copy records, never mutate ownership.
+import {createHmac,createDecipheriv,hkdfSync} from 'node:crypto';
+import {provenanceProfile} from './provenanceIdentity.mjs';
+const base='https://directus-on-nft.onrender.com';
+const fields=['registration_id','album_id','album_copy_number','registered_owner_id','purchase_transaction_id','registration_date'];
+const fail=()=>{throw Error('ALBUM_READBACK_UNAVAILABLE');};
+export async function readProvenanceAlbums(token,{env=process.env,request=fetch,profile=provenanceProfile}={}){
+ const p=await profile(token,{internal:true});
+ if(p.status!==200)return {status:p.status};
+ if(typeof p.accountId!=='string'||p.email!==env.AJINE_PROVENANCE_TEST_EMAIL?.trim().toLowerCase())return {status:403};
+ if(!/^[a-f0-9]{64}$/i.test(env.AJINE_CUSTOMER_REGISTRY_KEY||'')||!env.AJINE_DIRECTUS_TOKEN||!env.AJINE_CUSTOMER_CLERK_ISSUER)fail();
+ const key=purpose=>Buffer.from(hkdfSync('sha256',Buffer.from(env.AJINE_CUSTOMER_REGISTRY_KEY,'hex'),Buffer.from('AJINE-CUSTOMER-v1'),Buffer.from(purpose),32));
+ const hmac=(purpose,value)=>createHmac('sha256',key(purpose)).update(value).digest('hex');
+ const index='e1_'+hmac('customer-email-hmac-v1',p.email);
+ async function read(collection,params){
+  const url=new URL('/items/'+collection,base);url.search=new URLSearchParams(params);
+  const r=await request(url,{method:'GET',headers:{Authorization:'Bearer '+env.AJINE_DIRECTUS_TOKEN},redirect:'error',signal:AbortSignal.timeout(10000)});
+  if(!r.ok)fail();const rows=(await r.json()).data;if(!Array.isArray(rows))fail();return rows;
+ }
+ const rows=await read('Owners_Accounts',{'filter[ajine_customer_id][_eq]':p.accountId,'filter[customer_email_lookup][_eq]':index,fields:'ajine_customer_id,customer_identity_lookup,customer_encrypted_payload,customer_email_lookup,account_status',limit:'2'});
+ if(rows.length!==1)fail();
+ const row=rows[0],e=row.customer_encrypted_payload;
+ if(row.ajine_customer_id!==p.accountId||row.account_status!=='active'||row.customer_email_lookup!==index||!/^AJINE-CUSTOMER-[a-f0-9-]{36}$/.test(row.ajine_customer_id)||!/^c1_[a-f0-9]{64}$/.test(row.customer_identity_lookup)||e?.version!==1||e.alg!=='AES-256-GCM')fail();
+ const iv=Buffer.from(e.iv||'','base64'),tag=Buffer.from(e.tag||'','base64'),data=Buffer.from(e.ciphertext||'','base64');
+ if(iv.length!==12||tag.length!==16||!data.length||data.length>4096)fail();
+ const d=createDecipheriv('aes-256-gcm',key('aes256gcm'),iv);
+ d.setAAD(Buffer.from('AJINE-CUSTOMER-v1\0'+row.ajine_customer_id+'\0'+row.customer_identity_lookup));d.setAuthTag(tag);
+ const identity=JSON.parse(Buffer.concat([d.update(data),d.final()]).toString('utf8'));
+ const owner=identity.clerk_user_id;
+ if(!/^user_[A-Za-z0-9]+$/.test(owner)||identity.clerk_issuer!==env.AJINE_CUSTOMER_CLERK_ISSUER||identity.registered_email!==p.email||identity.registered_profile_source!=='verified_clerk_pipeline3'||row.customer_identity_lookup!=='c1_'+hmac('hmacsha256',identity.clerk_issuer+'\0'+owner))fail();
+ const albums=[];const seen=new Set();
+ for(let page=1;page<=20;page++){
+  const batch=await read('Abum_Registration',{'filter[registered_owner_id][_eq]':owner,fields:fields.join(','),sort:'registration_id',limit:'100',page:String(page)});
+  if(batch.length>100)fail();
+  for(const r of batch){
+   if(r.registered_owner_id!==owner||!fields.every(f=>Object.hasOwn(r,f)&&r[f]!==null&&r[f]!==undefined&&String(r[f]).trim())||seen.has(String(r.registration_id)))fail();
+   seen.add(String(r.registration_id));
+   albums.push({registrationId:r.registration_id,albumId:r.album_id,copyNumber:r.album_copy_number,purchaseTransactionId:r.purchase_transaction_id,registrationDate:r.registration_date});
+  }
+  if(batch.length<100)return {status:200,albums};
+ }
+ fail();
+}

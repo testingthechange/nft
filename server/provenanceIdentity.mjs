@@ -46,14 +46,14 @@ export async function verifyProvenancePin(id,code){
  return {status:200,sessionToken:token};
  });
 }
-export async function provenanceProfile(token){
+export async function provenanceProfile(token,{internal=false}={}){
  if(!hex(token))return {status:401};
  const session=await database(async db=>(await db.query('SELECT account_id FROM ajine_private.provenance_sessions WHERE token_hash=$1 AND expires_at>now()',[hash(token)])).rows[0]);
  if(!session)return {status:401};
  const recipient=await resolveLabRecipient(session.account_id);
  const customer=await resolveRegisteredSkinCustomer(recipient.email);
  if(!customer||customer.accountId!==session.account_id)return {status:401};
- return {status:200,firstName:customer.firstName,lastName:customer.lastName,email:customer.email};
+ return {status:200,firstName:customer.firstName,lastName:customer.lastName,email:customer.email,...(internal?{accountId:session.account_id}:{})};
 }
 export async function revokeProvenanceSession(token){
  if(hex(token))await database(db=>db.query('DELETE FROM ajine_private.provenance_sessions WHERE token_hash=$1',[hash(token)]));

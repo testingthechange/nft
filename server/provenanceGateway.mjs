@@ -1,3 +1,4 @@
+import {readProvenanceAlbums} from './provenanceAlbums.mjs';
 import {requestProvenancePin,verifyProvenancePin,provenanceProfile,revokeProvenanceSession} from './provenanceIdentity.mjs';
 import {createHash,timingSafeEqual} from 'node:crypto';
 export const PROVENANCE_PREFIX='/api/provenance/v1/';
@@ -8,7 +9,7 @@ export async function provenanceGateway(req,res,path,json,readJson){
  if(!path.startsWith(PROVENANCE_PREFIX))return false;
  const route=path.slice(PROVENANCE_PREFIX.length);
  if(route==='status'){json(res,req.method==='GET'?200:405,req.method==='GET'?{ok:true,version:1,authentication:enabled()?'controlled':'inactive'}:{ok:false});return true;}
- const methods={'auth/request-pin':'POST','auth/verify-pin':'POST','auth/profile':'GET','auth/logout':'POST'};
+ const methods={'auth/request-pin':'POST','auth/verify-pin':'POST','auth/profile':'GET','auth/logout':'POST','albums':'GET'};
  if(!Object.hasOwn(methods,route)){json(res,404,{ok:false});return true;}
  if(!enabled()){json(res,503,{ok:false,error:'provenance_auth_inactive'});return true;}
  if(req.method!==methods[route]){json(res,405,{ok:false});return true;}
@@ -22,6 +23,7 @@ export async function provenanceGateway(req,res,path,json,readJson){
  result=await requestProvenancePin(body.email);
  }else if(route==='auth/verify-pin'){const body=await readJson(req);result=await verifyProvenancePin(body?.challengeId,body?.code);}
  else if(route==='auth/profile')result=await provenanceProfile(token);
+ else if(route==='albums'){res.setHeader('Cache-Control','no-store');result=await readProvenanceAlbums(token);}
  else result=await revokeProvenanceSession(token);
  const {status,...payload}=result;
  json(res,status,{ok:status===200,...payload});
