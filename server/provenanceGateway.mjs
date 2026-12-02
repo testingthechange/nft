@@ -1,3 +1,4 @@
+import {skinMarket} from './skinMarketplaceLab.mjs';
 import {readProvenanceAlbums} from './provenanceAlbums.mjs';
 import {requestProvenancePin,verifyProvenancePin,provenanceProfile,revokeProvenanceSession} from './provenanceIdentity.mjs';
 import {createHash,timingSafeEqual} from 'node:crypto';
@@ -9,7 +10,7 @@ export async function provenanceGateway(req,res,path,json,readJson){
  if(!path.startsWith(PROVENANCE_PREFIX))return false;
  const route=path.slice(PROVENANCE_PREFIX.length);
  if(route==='status'){json(res,req.method==='GET'?200:405,req.method==='GET'?{ok:true,version:1,authentication:enabled()?'controlled':'inactive'}:{ok:false});return true;}
- const methods={'auth/request-pin':'POST','auth/verify-pin':'POST','auth/profile':'GET','auth/logout':'POST','albums':'GET'};
+ const methods={'auth/request-pin':'POST','auth/verify-pin':'POST','auth/profile':'GET','auth/logout':'POST','albums':'GET','market':'POST'};
  if(!Object.hasOwn(methods,route)){json(res,404,{ok:false});return true;}
  if(!enabled()){json(res,503,{ok:false,error:'provenance_auth_inactive'});return true;}
  if(req.method!==methods[route]){json(res,405,{ok:false});return true;}
@@ -24,6 +25,18 @@ export async function provenanceGateway(req,res,path,json,readJson){
  }else if(route==='auth/verify-pin'){const body=await readJson(req);result=await verifyProvenancePin(body?.challengeId,body?.code);}
  else if(route==='auth/profile')result=await provenanceProfile(token);
  else if(route==='albums'){res.setHeader('Cache-Control','no-store');result=await readProvenanceAlbums(token);}
+ else if(route==='market'){
+ const p=await provenanceProfile(token,{internal:true});
+ if(p.status!==200||p.email!==process.env.AJINE_PROVENANCE_TEST_EMAIL.trim().toLowerCase()){json(res,403,{ok:false});return true;}
+ const body=await readJson(req);
+ if(body?.action==='list'){
+ const a=await readProvenanceAlbums(token);
+ const item=a.albums?.find(x=>String(x.registrationId)===String(body.registrationId));
+ if(!item){json(res,400,{ok:false});return true;}
+ result={status:200,...await skinMarket(p.accountId,{action:'list',amount:body.amount},{registeredAlbum:item})};
+ }else if(['read','bid','respond'].includes(body?.action))result={status:200,...await skinMarket(p.accountId,body)};
+ else result={status:400};
+ }
  else result=await revokeProvenanceSession(token);
  const {status,...payload}=result;
  json(res,status,{ok:status===200,...payload});
