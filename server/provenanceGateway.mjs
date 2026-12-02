@@ -4,6 +4,7 @@ import {requestProvenancePin,verifyProvenancePin,provenanceProfile,revokeProvena
 import {createHash,timingSafeEqual} from 'node:crypto';
 export const PROVENANCE_PREFIX='/api/provenance/v1/';
 const digest=v=>createHash('sha256').update(v).digest();
+function allowedEmail(email){return typeof email==='string'&&[process.env.AJINE_PROVENANCE_TEST_EMAIL,process.env.AJINE_PROVENANCE_TEST_EMAIL_2].filter(Boolean).map(v=>v.trim().toLowerCase()).filter(Boolean).includes(email.trim().toLowerCase());}
 function enabled(){return process.env.AJINE_PROVENANCE_AUTH_ENABLED==='true'&&Boolean(process.env.AJINE_PROVENANCE_TEST_EMAIL?.trim())&&/^[a-f0-9]{64}$/i.test(process.env.AJINE_PROVENANCE_TEST_ACCESS_HASH||'');}
 function pilotAccess(req){const key=req.headers['x-provenance-test-access'];return typeof key==='string'&&key.length>=32&&key.length<=128&&timingSafeEqual(digest(key),Buffer.from(process.env.AJINE_PROVENANCE_TEST_ACCESS_HASH,'hex'));}
 export async function provenanceGateway(req,res,path,json,readJson){
@@ -20,14 +21,14 @@ export async function provenanceGateway(req,res,path,json,readJson){
  const token=typeof req.headers.authorization==='string'&&req.headers.authorization.startsWith('Bearer ')?req.headers.authorization.slice(7):'';
  if(route==='auth/request-pin'){
  const body=await readJson(req);
- if(typeof body?.email!=='string'||body.email.trim().toLowerCase()!==process.env.AJINE_PROVENANCE_TEST_EMAIL.trim().toLowerCase()){json(res,403,{ok:false});return true;}
+ if(!allowedEmail(body?.email)){json(res,403,{ok:false});return true;}
  result=await requestProvenancePin(body.email);
  }else if(route==='auth/verify-pin'){const body=await readJson(req);result=await verifyProvenancePin(body?.challengeId,body?.code);}
  else if(route==='auth/profile')result=await provenanceProfile(token);
  else if(route==='albums'){res.setHeader('Cache-Control','no-store');result=await readProvenanceAlbums(token);}
  else if(route==='market'){
  const p=await provenanceProfile(token,{internal:true});
- if(p.status!==200||p.email!==process.env.AJINE_PROVENANCE_TEST_EMAIL.trim().toLowerCase()){json(res,403,{ok:false});return true;}
+ if(p.status!==200||!allowedEmail(p.email)){json(res,403,{ok:false});return true;}
  const body=await readJson(req);
  if(body?.action==='list'){
  const a=await readProvenanceAlbums(token);
