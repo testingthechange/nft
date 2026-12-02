@@ -15,19 +15,25 @@ async function limit(db,scope,max){
 export async function requestProvenancePin(email){
  if(typeof email!=='string'||email.length>254||!/^\S+@\S+\.\S+$/.test(email.trim()))return {status:400};
  const normalized=email.trim().toLowerCase(),id=random();
- const allowed=await tx(async db=>{const global=await limit(db,'global-request',60);return global&&await limit(db,'email:'+normalized,5);});
- if(!allowed)return {status:429};
  const customer=await resolveRegisteredSkinCustomer(normalized);
- if(!customer)return {status:200,challengeId:id};
  const code=String(randomInt(1000000)).padStart(6,'0');
  const reserved=await tx(async db=>{
- await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',['provenance:'+customer.accountId]);
- const {rows}=await db.query("SELECT 1 FROM ajine_private.provenance_pin_challenges WHERE account_id=$1 AND created_at>now()-interval '5 minutes' LIMIT 1",[customer.accountId]);
- if(rows.length)return false;
+ await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',['provenance:email:'+normalized]);
+ if(customer){
+ const {rows}=await db.query("SELECT GREATEST(1,CEIL(EXTRACT(EPOCH FROM (created_at+interval '5 minutes'-now()))))::int AS retry_after FROM ajine_private.provenance_pin_challenges WHERE account_id=$1 AND created_at>now()-interval '5 minutes' ORDER BY created_at DESC LIMIT 1",[customer.accountId]);
+ if(rows.length)return {status:429,error:'pin_cooldown',retryAfterSeconds:rows[0].retry_after};
+ }
+ const global=await limit(db,'global-request',60);
+ const allowed=global&&await limit(db,'email:'+normalized,5);
+ if(!allowed){
+ const {rows}=await db.query("SELECT GREATEST(1,CEIL(EXTRACT(EPOCH FROM (date_trunc('hour',now())+interval '1 hour'-now()))))::int AS retry_after");
+ return {status:429,error:'pin_hourly_limit',retryAfterSeconds:rows[0].retry_after};
+ }
+ if(!customer)return {status:200,challengeId:id};
  await db.query("INSERT INTO ajine_private.provenance_pin_challenges(id,account_id,digest,expires_at) VALUES($1,$2,$3,now()+interval '5 minutes')",[id,customer.accountId,mac(id+':'+code)]);
- return true;
+ return null;
  });
- if(!reserved)return {status:200,challengeId:id};
+ if(reserved)return reserved;
  const result=await sendMarketplaceEmail({recipient:customer.email,subject:'AJINE Provenance verification PIN',body:'Your verification PIN is '+code+'. It expires in five minutes. Do not share this PIN.',noticeId:'provenance-pin-'+id});
  if(!result.accepted)throw Error('PIN_DELIVERY_FAILED');
  await database(db=>db.query('UPDATE ajine_private.provenance_pin_challenges SET sent=true WHERE id=$1',[id]));
