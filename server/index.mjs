@@ -1,3 +1,4 @@
+import {provenanceGateway} from './provenanceGateway.mjs';
 import {skinMarket} from './skinMarketplaceLab.mjs';
 import { issueSkinPin, verifySkinPin, readSkinSession, revokeSkinSession } from './skinPinVerification.mjs';
 import {decodePipeline3Customer} from './pipeline3CustomerReceiver.mjs';
@@ -117,6 +118,7 @@ createServer(async (req, res) => {
       }catch(e){json(res,e.http||(/^INVALID_/.test(e.message)?400:503),{ok:false});}
       return;
     }
+    if(provenanceGateway(req,res,path,json))return;
     if (path === '/api/skin/test/session' || path === '/api/skin/test/logout') {
       const origin=process.env.AJINE_SKIN_TEST_ORIGIN;
       if(!origin||req.headers.origin!==origin){json(res,403,{ok:false});return;}
