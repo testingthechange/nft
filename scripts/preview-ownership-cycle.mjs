@@ -1,5 +1,6 @@
 // Safe preview of the automation queue. No wallet key, no signing, and no writes.
 import {withMarketplaceDatabase} from '../server/marketplacePersistence.mjs';
+import {latestConfirmedTransfersSql} from '../server/latestConfirmedTransfers.mjs';
 import {preflightDirectusOwnership} from './preflight-directus-transfer.mjs';
 
 export async function previewOwnershipCycle({dbRunner=withMarketplaceDatabase,preflight=preflightDirectusOwnership,env=process.env}={}){
@@ -8,9 +9,7 @@ export async function previewOwnershipCycle({dbRunner=withMarketplaceDatabase,pr
   try{
    const queued=(await db.query(`SELECT count(*)::int AS total FROM ajine_private.skin_lab_polygon_transfers
     WHERE status='pending' AND transaction_hash IS NULL AND token_id IS NULL`)).rows[0]?.total;
-   const confirmed=(await db.query(`SELECT bid_id::text AS bid_id FROM ajine_private.skin_lab_polygon_transfers
-    WHERE status='confirmed' AND transaction_hash IS NOT NULL AND confirmed_at IS NOT NULL
-    ORDER BY confirmed_at ASC LIMIT 100`)).rows;
+   const confirmed=(await db.query(latestConfirmedTransfersSql)).rows;
    return {queued,confirmed};
   }finally{await db.query('ROLLBACK');}
  });
