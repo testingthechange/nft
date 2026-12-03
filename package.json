@@ -10,7 +10,8 @@
     "start:api": "node server/index.mjs",
     "compile:nft:beta": "node scripts/compile-beta-nft.mjs",
     "compile:nft:ownership-transfer": "node scripts/compile-ownership-transfer-registry.mjs",
-    "test:nft:ownership-transfer": "node --test tests/ownership-transfer-registry-compile.test.mjs"
+    "test:nft:ownership-transfer": "node --test tests/ownership-transfer-registry-compile.test.mjs",
+    "test:nft:transfer-recording": "node --test tests/amoy-transfer-recording-guard.test.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",
