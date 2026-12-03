@@ -77,6 +77,7 @@ export async function skinMarket(accountId,body,{registeredAlbum}={}){
       if(body.action==='payment_not_received')await db.query('UPDATE ajine_private.skin_lab_bids SET payment_not_received_at=now() WHERE id=$1',[bid.id]);
       else {
        const released=(await db.query('UPDATE ajine_private.skin_lab_bids SET released_at=now() WHERE id=$1 RETURNING released_at',[bid.id])).rows[0];
+       await db.query('INSERT INTO ajine_private.skin_lab_polygon_transfers(bid_id,listing_id,registration_id,album_id,copy_number,seller_id,buyer_id) VALUES($1,$2,$3,$4,$5,$6,$7)',[bid.id,l.id,l.registration_id,l.album_id,l.copy_number,l.seller_id,bid.buyer_id]);
        for(const [role,recipient] of [['buyer',bid.buyer_id],['seller',l.seller_id]]){
         const n={id:'skin-lab-transfer-'+role+'-'+bid.id,bid:bid.id,recipient,kind:'transfer_'+role,title:l.title,amount:bid.bid_cents,date:released.released_at};
         await db.query('INSERT INTO ajine_private.skin_lab_mail(id,bid_id,recipient_id,kind) VALUES($1,$2,$3,$4)',[n.id,n.bid,n.recipient,n.kind]);
