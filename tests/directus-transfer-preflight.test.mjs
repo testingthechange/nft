@@ -25,7 +25,7 @@ test('refuses absent blockchain receipt',async()=>{
 test('read-only preflight validates Directus seller owner',async()=>{
  let requests=0;
  const r=await preflightDirectusOwnership(bid,{...base,request:async (url,options)=>{
-  requests++;assert.equal(options.method,undefined);assert.match(url,/items\\/Abum_Registration/);
+  requests++;assert.equal(options.method,undefined);assert.ok(url.includes('/items/Abum_Registration'));
   return {ok:true,json:async()=>({data:[{registration_id:'25',album_id:q.album_id,album_copy_number:q.copy_number,registered_owner_id:'user_seller'}]})};
  }});
  assert.equal(requests,1);assert.equal(r.directusOwnerState,'ready');assert.equal(r.mayWrite,false);
