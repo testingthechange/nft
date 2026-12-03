@@ -7,7 +7,7 @@ import {preflightDirectusOwnership} from './preflight-directus-transfer.mjs';
 import {writebackDirectusOwner} from './writeback-directus-transfer.mjs';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export async function runOwnershipCycle({env=process.env,dbRunner=withMarketplaceDatabase,
+export async function runOwnershipCycle({env=globalThis.process.env,dbRunner=withMarketplaceDatabase,
  process=processOneQueuedTransfer,preflight=preflightDirectusOwnership,writeback=writebackDirectusOwner}={}){
  if(env.AJINE_OWNERSHIP_AUTOMATION_ENABLED!=='true')throw Error('OWNERSHIP_AUTOMATION_DISABLED');
  if(env.AJINE_AMOY_TRANSFER_WORKER_ENABLED!=='true'||env.AJINE_AMOY_TRANSFER_EXECUTE!=='RECORD_ONE_AMOY_TRANSFER')throw Error('BLOCKCHAIN_EXECUTION_DISABLED');
