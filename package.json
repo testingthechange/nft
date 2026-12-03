@@ -20,7 +20,8 @@
     "test:nft:directus-writeback": "node --test tests/directus-transfer-writeback.test.mjs",
     "process:nft:ownership-cycle": "node scripts/run-ownership-cycle.mjs",
     "test:nft:ownership-cycle": "node --test tests/ownership-cycle.test.mjs",
-    "test:nft:ownership-preview": "node --test tests/ownership-cycle-preview.test.mjs"
+    "test:nft:ownership-preview": "node --test tests/ownership-cycle-preview.test.mjs",
+    "test:nft:registry-handoff": "node --test tests/amoy-registry-authority-handoff.test.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",
