@@ -21,11 +21,12 @@ export async function recordOneTransfer(bidId,{env=process.env,provider:provided
  if(env.AJINE_AMOY_TRANSFER_EXECUTE!=='RECORD_ONE_AMOY_TRANSFER')throw Error('TRANSFER_EXECUTION_DISABLED');
  if(!uuid.test(bidId||''))throw Error('INVALID_BID_ID');
  if(env.AJINE_AMOY_BURN_ENABLED==='true'||env.AJINE_AMOY_MINT_ENABLED==='true')throw Error('SHARED_SIGNER_ACTIVE');
+ if(!/^0x[0-9a-fA-F]{64}$/.test(env.AJINE_AMOY_TRANSFER_SIGNER_PRIVATE_KEY||''))throw Error('DEDICATED_TRANSFER_SIGNER_REQUIRED');
  const provider=provided||new JsonRpcProvider(env.POLYGON_AMOY_RPC_URL);
  try{
   if((await provider.getNetwork()).chainId!==80002n)throw Error('WRONG_CHAIN');
-  const signer=new Wallet(env.AJINE_AMOY_MINT_PRIVATE_KEY,provider);
-  if(signer.address!==getAddress(env.AJINE_AMOY_CUSTODY_ADDRESS))throw Error('SIGNER_NOT_CUSTODY');
+  const signer=new Wallet(env.AJINE_AMOY_TRANSFER_SIGNER_PRIVATE_KEY,provider);
+  if(signer.address===getAddress(env.AJINE_AMOY_CUSTODY_ADDRESS))throw Error('TRANSFER_SIGNER_MUST_DIFFER_FROM_CUSTODY');
   const history=new Contract(DEPLOYED_TRANSFER_REGISTRY,abi,signer);
   if(getAddress(await history.owner())!==signer.address)throw Error('SIGNER_NOT_REGISTRY_OWNER');
   return await dbRunner(async db=>{
