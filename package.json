@@ -17,7 +17,9 @@
     "preflight:nft:directus-transfer": "node scripts/preflight-directus-transfer.mjs",
     "test:nft:directus-transfer": "node --test tests/directus-transfer-preflight.test.mjs",
     "writeback:nft:directus-transfer": "node scripts/writeback-directus-transfer.mjs",
-    "test:nft:directus-writeback": "node --test tests/directus-transfer-writeback.test.mjs"
+    "test:nft:directus-writeback": "node --test tests/directus-transfer-writeback.test.mjs",
+    "process:nft:ownership-cycle": "node scripts/run-ownership-cycle.mjs",
+    "test:nft:ownership-cycle": "node --test tests/ownership-cycle.test.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",
