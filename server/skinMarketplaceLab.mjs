@@ -48,6 +48,13 @@ export async function skinMarket(accountId,body){
     const id=randomUUID();
     await db.query('INSERT INTO ajine_private.skin_lab_bids(id,listing_id,buyer_id,bid_cents) VALUES($1,$2,$3,$4)',[id,l.id,accountId,cents(body.amount)]);
     notice={id:'skin-lab-offer-'+id,bid:id,recipient:l.seller_id,kind:'offer'};
+   }else if(body.action==='cancel'&&uuid.test(body.id||'')){
+    if(body.noOutstandingPaymentOrTransfer!==true)throw Error('CANCEL_CONFIRMATION_REQUIRED');
+    const l=(await db.query('SELECT * FROM ajine_private.skin_lab_listings WHERE id=$1 AND seller_id=$2 FOR UPDATE',[body.id,accountId])).rows[0];
+    if(!l||l.withdrawn_at)throw Error('INVALID_LISTING');
+    const b=(await db.query("UPDATE ajine_private.skin_lab_bids SET status='cancelled',cancelled_at=now(),contact_envelope=NULL WHERE listing_id=$1 AND status='accepted' RETURNING id,buyer_id",[l.id])).rows[0];
+    if(!b)throw Error('INVALID_OFFER');
+    notice={id:'skin-lab-cancel-'+b.id,bid:b.id,recipient:b.buyer_id,kind:'cancellation'};
    }else if(body.action==='respond'&&uuid.test(body.id||'')&&['accepted','declined'].includes(body.decision)){
     const l=(await db.query("SELECT l.* FROM ajine_private.skin_lab_listings l JOIN ajine_private.skin_lab_bids b ON b.listing_id=l.id WHERE b.id=$1 AND l.seller_id=$2 FOR UPDATE OF l",[body.id,accountId])).rows[0];
     if(!l||l.withdrawn_at)throw Error('INVALID_LISTING');
@@ -75,7 +82,7 @@ export async function skinMarket(accountId,body){
  const n=result.notice;
  try{
   const customer=await resolveLabRecipient(n.recipient);
-  const sent=await sendMarketplaceEmail({recipient:customer.email,subject:n.kind==='offer'?'AJINE TEST: New buyer offer':'AJINE TEST: Seller response',body:n.kind==='offer'?'A buyer submitted a test bid. Open your Skin marketplace Seller Inbox to review. No payment or transfer occurred.':n.decision==='accepted'?'Your test offer was accepted. Agreed price: USD '+(n.amount/100).toFixed(2)+'\nOpen your Buyer Inbox for seller contact information.\nNo payment or transfer occurred.':'Your test offer was declined. No payment or transfer occurred.',noticeId:n.id});
+  const sent=await sendMarketplaceEmail({recipient:customer.email,subject:n.kind==='cancellation'?'AJINE TEST: Agreement cancelled':n.kind==='offer'?'AJINE TEST: New buyer offer':'AJINE TEST: Seller response',body:n.kind==='cancellation'?'The seller cancelled the test agreement and relisted the item. Review your Buyer Inbox. No payment or transfer occurred.':n.kind==='offer'?'A buyer submitted a test bid. Open your Skin marketplace Seller Inbox to review. No payment or transfer occurred.':n.decision==='accepted'?'Your test offer was accepted. Agreed price: USD '+(n.amount/100).toFixed(2)+'\nOpen your Buyer Inbox for seller contact information.\nNo payment or transfer occurred.':'Your test offer was declined. No payment or transfer occurred.',noticeId:n.id});
   if(!sent.accepted)throw Error('MAIL_FAILED');
   await withMarketplaceDatabase(db=>db.query('UPDATE ajine_private.skin_lab_mail SET accepted_at=now() WHERE id=$1',[n.id]));
   return {ok:true,email:'provider_accepted'};

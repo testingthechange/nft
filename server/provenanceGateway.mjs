@@ -35,14 +35,14 @@ export async function provenanceGateway(req,res,path,json,readJson){
  const item=a.albums?.find(x=>String(x.registrationId)===String(body.registrationId));
  if(!item){json(res,400,{ok:false});return true;}
  result={status:200,...await skinMarket(p.accountId,{action:'list',amount:body.amount},{registeredAlbum:item})};
- }else if(['read','bid','respond','edit','remove'].includes(body?.action))result={status:200,...await skinMarket(p.accountId,body)};
+ }else if(['read','bid','respond','edit','remove','cancel'].includes(body?.action))result={status:200,...await skinMarket(p.accountId,body)};
  else result={status:400};
  }
  else result=await revokeProvenanceSession(token);
  const {status,...payload}=result;
  json(res,status,{ok:status===200,...payload});
  }catch(e){
- const known=['CONTACT_CONSENT_REQUIRED','INVALID_CONTACT_EMAIL','INVALID_CONTACT_PHONE','LISTING_RESERVED','INVALID_OFFER','INVALID_LISTING','RESOLVE_OFFERS_FIRST','INVALID_AMOUNT'];
+ const known=['CANCEL_CONFIRMATION_REQUIRED','CONTACT_CONSENT_REQUIRED','INVALID_CONTACT_EMAIL','INVALID_CONTACT_PHONE','LISTING_RESERVED','INVALID_OFFER','INVALID_LISTING','RESOLVE_OFFERS_FIRST','INVALID_AMOUNT'];
  if(route==='market'){
   const reason=known.includes(e?.message)?e.message:null;
   console.warn('PROVENANCE_MARKET_FAILURE',reason||(/^[0-9A-Z]{5}$/.test(e?.code||'')?e.code:'INTERNAL'));
