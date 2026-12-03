@@ -1,0 +1,35 @@
+name: Amoy transfer queue safety
+on:
+  pull_request:
+    paths:
+      - 'scripts/process-amoy-transfer-queue.mjs'
+      - 'scripts/record-one-amoy-transfer.mjs'
+      - 'tests/amoy-transfer-queue.test.mjs'
+      - 'tests/amoy-transfer-recording-guard.test.mjs'
+      - 'server/polygonTransferPreflight.mjs'
+      - '.github/workflows/amoy-transfer-queue.yml'
+      - 'package*.json'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/process-amoy-transfer-queue.mjs'
+      - 'scripts/record-one-amoy-transfer.mjs'
+      - 'tests/amoy-transfer-queue.test.mjs'
+      - 'tests/amoy-transfer-recording-guard.test.mjs'
+      - 'server/polygonTransferPreflight.mjs'
+      - '.github/workflows/amoy-transfer-queue.yml'
+      - 'package*.json'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm run test:nft:transfer-queue
+      - run: npm run test:nft:transfer-recording
