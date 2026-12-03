@@ -31,4 +31,30 @@ ALTER TABLE ajine_private.skin_lab_bids ADD COLUMN IF NOT EXISTS held_at timesta
 ALTER TABLE ajine_private.skin_lab_bids ADD COLUMN IF NOT EXISTS payment_sent_at timestamptz;
 ALTER TABLE ajine_private.skin_lab_bids ADD COLUMN IF NOT EXISTS payment_not_received_at timestamptz;
 ALTER TABLE ajine_private.skin_lab_bids ADD COLUMN IF NOT EXISTS released_at timestamptz;
+-- A completed sandbox release queues a separate Polygon provenance recording obligation.
+-- No signing or blockchain calls occur in the marketplace HTTP request.
+CREATE TABLE IF NOT EXISTS ajine_private.skin_lab_polygon_transfers (
+ bid_id uuid PRIMARY KEY REFERENCES ajine_private.skin_lab_bids(id),
+ listing_id uuid NOT NULL REFERENCES ajine_private.skin_lab_listings(id),
+ registration_id text NOT NULL,
+ album_id text NOT NULL,
+ copy_number text NOT NULL,
+ seller_id text NOT NULL,
+ buyer_id text NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','prepared','confirmed','reconciliation_required')),
+ token_id text,
+ transfer_ref text,
+ previous_commitment text,
+ new_commitment text,
+ transaction_hash text,
+ confirmed_at timestamptz,
+ CHECK(seller_id <> buyer_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS skin_lab_polygon_tx_ref_unique
+ ON ajine_private.skin_lab_polygon_transfers(transfer_ref)
+ WHERE transfer_ref IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS skin_lab_polygon_tx_hash_unique
+ ON ajine_private.skin_lab_polygon_transfers(transaction_hash)
+ WHERE transaction_hash IS NOT NULL;
 COMMIT;
