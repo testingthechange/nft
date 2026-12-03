@@ -20,11 +20,11 @@ function openContact(value,id,buyer){
 }
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function cents(v){if(typeof v!=='string'||!/^\d{1,6}(\.\d{1,2})?$/.test(v)||Number(v)<=0)throw Error('INVALID_AMOUNT');return Math.round(Number(v)*100);}
-export async function skinMarket(accountId,body){
+export async function skinMarket(accountId,body,{registeredAlbum}={}){
  if(!body||typeof body!=='object')throw Error('INVALID_INPUT');
  const result=await withMarketplaceDatabase(async db=>{
   if(body.action==='read'){
-   const listings=(await db.query('SELECT id,title,ask_cents,created_at,seller_id=$1 AS mine FROM ajine_private.skin_lab_listings WHERE withdrawn_at IS NULL AND NOT EXISTS(SELECT 1 FROM ajine_private.skin_lab_bids b WHERE b.listing_id=skin_lab_listings.id AND b.status=\'accepted\') ORDER BY created_at DESC LIMIT 100',[accountId])).rows;
+   const listings=(await db.query('SELECT id,title,ask_cents,created_at,album_id,copy_number,seller_id=$1 AS mine FROM ajine_private.skin_lab_listings WHERE registration_id IS NOT NULL AND withdrawn_at IS NULL AND NOT EXISTS(SELECT 1 FROM ajine_private.skin_lab_bids b WHERE b.listing_id=skin_lab_listings.id AND b.status=\'accepted\') ORDER BY created_at DESC LIMIT 100',[accountId])).rows;
    const offers=(await db.query(`SELECT b.id,b.listing_id,b.bid_cents,b.status,l.title,l.seller_id=$1 AS incoming,CASE WHEN b.buyer_id=$1 AND b.status='accepted' THEN b.contact_envelope END AS contact_envelope FROM ajine_private.skin_lab_bids b JOIN ajine_private.skin_lab_listings l ON l.id=b.listing_id WHERE l.seller_id=$1 OR b.buyer_id=$1 ORDER BY b.created_at DESC LIMIT 100`,[accountId])).rows;
    const postings=(await db.query(`SELECT l.id,l.title,l.ask_cents,l.created_at,CASE WHEN l.withdrawn_at IS NOT NULL THEN 'removed' WHEN EXISTS(SELECT 1 FROM ajine_private.skin_lab_bids b WHERE b.listing_id=l.id AND b.status='accepted') THEN 'reserved' ELSE 'active' END AS status,(SELECT count(*)::int FROM ajine_private.skin_lab_bids b WHERE b.listing_id=l.id AND b.status='pending') AS pending_offers FROM ajine_private.skin_lab_listings l WHERE l.seller_id=$1 ORDER BY l.created_at DESC`,[accountId])).rows;
    return {listings,offers:offers.map(({contact_envelope,...o})=>({...o,seller_contact:contact_envelope?openContact(contact_envelope,o.id,accountId):null})),postings};
@@ -33,7 +33,11 @@ export async function skinMarket(accountId,body){
   try{
    let notice=null;
    if(body.action==='list'){
-    await db.query('INSERT INTO ajine_private.skin_lab_listings(id,seller_id,title,ask_cents) VALUES($1,$2,$3,$4)',[randomUUID(),accountId,(typeof body.title==='string'&&/^(Beta Max — Demo Album [1-3]|Demo Jingle [1-5])$/.test(body.title)?body.title:'Beta Max — Test Slab'),cents(body.amount)]);
+    const item=registeredAlbum;
+    if(!item||![item.registrationId,item.albumId,item.copyNumber].every(v=>['string','number'].includes(typeof v)&&String(v).trim().length>0&&String(v).length<=256))throw Error('INVALID_ASSET');
+    const title=(item.albumTitle||item.albumId)+' — Copy '+item.copyNumber;
+    const inserted=await db.query('INSERT INTO ajine_private.skin_lab_listings(id,seller_id,title,ask_cents,registration_id,album_id,copy_number) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (registration_id) WHERE withdrawn_at IS NULL AND registration_id IS NOT NULL DO NOTHING RETURNING id',[randomUUID(),accountId,title,cents(body.amount),String(item.registrationId),String(item.albumId),String(item.copyNumber)]);
+    if(!inserted.rowCount)throw Error('ASSET_ALREADY_LISTED');
    }else if(['edit','remove'].includes(body.action)&&uuid.test(body.id||'')){
     const l=(await db.query('SELECT * FROM ajine_private.skin_lab_listings WHERE id=$1 AND seller_id=$2 FOR UPDATE',[body.id,accountId])).rows[0];
     if(!l||l.withdrawn_at)throw Error('INVALID_LISTING');
@@ -43,7 +47,7 @@ export async function skinMarket(accountId,body){
     else await db.query('UPDATE ajine_private.skin_lab_listings SET withdrawn_at=now() WHERE id=$1',[l.id]);
    }else if(body.action==='bid'&&uuid.test(body.id||'')){
     const l=(await db.query('SELECT * FROM ajine_private.skin_lab_listings WHERE id=$1 FOR UPDATE',[body.id])).rows[0];
-    if(!l||l.withdrawn_at||l.seller_id===accountId)throw Error('INVALID_LISTING');
+    if(!l||!l.registration_id||l.withdrawn_at||l.seller_id===accountId)throw Error('INVALID_LISTING');
     if((await db.query("SELECT 1 FROM ajine_private.skin_lab_bids WHERE listing_id=$1 AND status='accepted'",[l.id])).rowCount)throw Error('LISTING_RESERVED');
     const id=randomUUID();
     await db.query('INSERT INTO ajine_private.skin_lab_bids(id,listing_id,buyer_id,bid_cents) VALUES($1,$2,$3,$4)',[id,l.id,accountId,cents(body.amount)]);
