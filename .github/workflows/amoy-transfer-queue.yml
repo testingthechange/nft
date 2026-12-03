@@ -8,6 +8,9 @@ on:
       - 'tests/amoy-transfer-recording-guard.test.mjs'
       - 'server/polygonTransferPreflight.mjs'
       - '.github/workflows/amoy-transfer-queue.yml'
+      - 'scripts/preflight-directus-transfer.mjs'
+      - 'tests/directus-transfer-preflight.test.mjs'
+      - 'server/encryptedCustomerRegistration.mjs'
       - 'package*.json'
   push:
     branches: [main]
@@ -18,6 +21,9 @@ on:
       - 'tests/amoy-transfer-recording-guard.test.mjs'
       - 'server/polygonTransferPreflight.mjs'
       - '.github/workflows/amoy-transfer-queue.yml'
+      - 'scripts/preflight-directus-transfer.mjs'
+      - 'tests/directus-transfer-preflight.test.mjs'
+      - 'server/encryptedCustomerRegistration.mjs'
       - 'package*.json'
 permissions:
   contents: read
@@ -33,3 +39,4 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: npm run test:nft:transfer-queue
       - run: npm run test:nft:transfer-recording
+      - run: npm run test:nft:directus-transfer
