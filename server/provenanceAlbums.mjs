@@ -1,11 +1,12 @@
 // Pipeline 4 only: read existing purchase/copy records, never mutate ownership.
 import {createHmac,createDecipheriv,hkdfSync} from 'node:crypto';
+import {withMarketplaceDatabase} from './marketplacePersistence.mjs';
 import {provenanceProfile} from './provenanceIdentity.mjs';
 import {readVerifiedBlockRadiusManifest} from './nftBetaMetadataEndpoint.mjs';
 const base='https://directus-on-nft.onrender.com';
 const fields=['registration_id','album_id','album_copy_number','registered_owner_id','purchase_transaction_id','registration_date'];
 const fail=()=>{throw Error('ALBUM_READBACK_UNAVAILABLE');};
-export async function readProvenanceAlbums(token,{env=process.env,request=fetch,profile=provenanceProfile}={}){
+export async function readProvenanceAlbums(token,{env=process.env,request=fetch,profile=provenanceProfile,labCollection=false}={}){
  const p=await profile(token,{internal:true});
  if(p.status!==200)return {status:p.status};
  if(typeof p.accountId!=='string'||typeof p.email!=='string'||![env.AJINE_PROVENANCE_TEST_EMAIL,env.AJINE_PROVENANCE_TEST_EMAIL_2].filter(Boolean).map(v=>v.trim().toLowerCase()).filter(Boolean).includes(p.email.trim().toLowerCase()))return {status:403};
@@ -39,6 +40,14 @@ export async function readProvenanceAlbums(token,{env=process.env,request=fetch,
    albums.push({registrationId:r.registration_id,albumId:r.album_id,copyNumber:r.album_copy_number,purchaseTransactionId:r.purchase_transaction_id,registrationDate:r.registration_date});
   }
   if(batch.length<100){
+   if(labCollection){
+    const transfers=await withMarketplaceDatabase(async db=>(await db.query(`SELECT l.registration_id,l.album_id,l.copy_number,l.seller_id=$1 AS outgoing,b.released_at FROM ajine_private.skin_lab_listings l JOIN ajine_private.skin_lab_bids b ON b.listing_id=l.id WHERE b.status='accepted' AND b.released_at IS NOT NULL AND l.registration_id IS NOT NULL AND (l.seller_id=$1 OR b.buyer_id=$1)`,[p.accountId])).rows);
+    for(const t of transfers){
+     const i=albums.findIndex(a=>String(a.registrationId)===t.registration_id);
+     if(t.outgoing){if(i>=0)albums.splice(i,1);}
+     else if(i<0)albums.push({registrationId:t.registration_id,albumId:t.album_id,copyNumber:t.copy_number,registrationDate:t.released_at,labTransferred:true});
+    }
+   }
    if(albums.some(a=>a.albumId==='ALBUM-BETA-share_475784')){
     try{
      const manifest=await readVerifiedBlockRadiusManifest({fetcher:request,env});
