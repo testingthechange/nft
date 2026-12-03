@@ -41,6 +41,14 @@ export async function provenanceGateway(req,res,path,json,readJson){
  else result=await revokeProvenanceSession(token);
  const {status,...payload}=result;
  json(res,status,{ok:status===200,...payload});
- }catch(e){json(res,[400,413,415].includes(e?.http)?e.http:503,{ok:false});}
+ }catch(e){
+ const known=['CONTACT_CONSENT_REQUIRED','INVALID_CONTACT_EMAIL','INVALID_CONTACT_PHONE','LISTING_RESERVED','INVALID_OFFER','INVALID_LISTING','RESOLVE_OFFERS_FIRST','INVALID_AMOUNT'];
+ if(route==='market'){
+  const reason=known.includes(e?.message)?e.message:null;
+  console.warn('PROVENANCE_MARKET_FAILURE',reason||(/^[0-9A-Z]{5}$/.test(e?.code||'')?e.code:'INTERNAL'));
+  if(reason){json(res,400,{ok:false,error:reason});return true;}
+ }
+ json(res,[400,413,415].includes(e?.http)?e.http:503,{ok:false});
+ }
  return true;
 }
