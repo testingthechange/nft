@@ -20,6 +20,21 @@ function openContact(value,id,buyer){
 }
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function cents(v){if(typeof v!=='string'||!/^\d{1,6}(\.\d{1,2})?$/.test(v)||Number(v)<=0)throw Error('INVALID_AMOUNT');return Math.round(Number(v)*100);}
+// Close only a completed historical listing when its confirmed recipient is
+// the account currently authorized by Directus to list this registration.
+// Never retire a pending/unconfirmed transfer or a different seller's asset.
+export async function retireConfirmedTransferredListing(db,registrationId,accountId){
+ return db.query(`UPDATE ajine_private.skin_lab_listings l SET withdrawn_at=now()
+  WHERE l.registration_id=$1 AND l.withdrawn_at IS NULL AND l.seller_id<>$2
+    AND EXISTS (
+      SELECT 1 FROM ajine_private.skin_lab_polygon_transfers q
+      JOIN ajine_private.skin_lab_bids b ON b.id=q.bid_id
+      WHERE q.listing_id=l.id AND q.buyer_id=$2
+        AND q.status='confirmed' AND q.confirmed_at IS NOT NULL
+        AND b.released_at IS NOT NULL
+    ) RETURNING l.id`,[String(registrationId),accountId]);
+}
+
 export async function skinMarket(accountId,body,{registeredAlbum}={}){
  if(!body||typeof body!=='object')throw Error('INVALID_INPUT');
  const result=await withMarketplaceDatabase(async db=>{
@@ -35,6 +50,9 @@ export async function skinMarket(accountId,body,{registeredAlbum}={}){
    if(body.action==='list'){
     const item=registeredAlbum;
     if(!item||![item.registrationId,item.albumId,item.copyNumber].every(v=>['string','number'].includes(typeof v)&&String(v).trim().length>0&&String(v).length<=256))throw Error('INVALID_ASSET');
+    // readProvenanceAlbums has already validated the caller's current registered ownership.
+    // Release a previous seller's listing only after that buyer's Polygon transfer is confirmed.
+    await retireConfirmedTransferredListing(db,item.registrationId,accountId);
     const title=(item.albumTitle||item.albumId)+' — Copy '+item.copyNumber;
     const inserted=await db.query('INSERT INTO ajine_private.skin_lab_listings(id,seller_id,title,ask_cents,registration_id,album_id,copy_number) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (registration_id) WHERE withdrawn_at IS NULL AND registration_id IS NOT NULL DO NOTHING RETURNING id',[randomUUID(),accountId,title,cents(body.amount),String(item.registrationId),String(item.albumId),String(item.copyNumber)]);
     if(!inserted.rowCount)throw Error('ASSET_ALREADY_LISTED');
