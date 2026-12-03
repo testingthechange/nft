@@ -1,0 +1,46 @@
+name: Verify dedicated Amoy transfer signer (read only)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ajine-amoy-testnet
+    env:
+      AJINE_AMOY_TRANSFER_SIGNER_PRIVATE_KEY: ${{ secrets.AJINE_AMOY_TRANSFER_SIGNER_PRIVATE_KEY }}
+      AJINE_AMOY_CUSTODY_ADDRESS: ${{ secrets.AJINE_AMOY_CUSTODY_ADDRESS }}
+      POLYGON_AMOY_RPC_URL: ${{ secrets.POLYGON_AMOY_RPC_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - name: Verify dedicated signer and current registry owner (no writes)
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import {Wallet,getAddress,JsonRpcProvider,Contract} from 'ethers';
+          const fail = () => { throw Error('DEDICATED_TRANSFER_SIGNER_CHECK_FAILED'); };
+          const key=process.env.AJINE_AMOY_TRANSFER_SIGNER_PRIVATE_KEY;
+          const custody=process.env.AJINE_AMOY_CUSTODY_ADDRESS;
+          const rpc=process.env.POLYGON_AMOY_RPC_URL;
+          if(!/^0x[0-9a-fA-F]{64}$/.test(key||'')||
+             !/^0x[0-9a-fA-F]{40}$/.test(custody||'')||
+             !/^https:\/\//.test(rpc||''))fail();
+          const signer=new Wallet(key);
+          if(signer.address!==getAddress('0x1cEd80FD7B7Fea620E3acC7C158CCaAdA1e89596')||
+             signer.address===getAddress(custody))fail();
+          const provider=new JsonRpcProvider(rpc);
+          try {
+            if((await provider.getNetwork()).chainId!==80002n)fail();
+            const registry=new Contract('0xe2114C4d103d620a716B9AFb6fa82bd1d317B45b',['function owner() view returns(address)'],provider);
+            const owner=getAddress(await registry.owner());
+            if(owner!==getAddress(custody) && owner!==signer.address)fail();
+            console.log(owner===signer.address
+             ? 'PASS: Dedicated GitHub transfer signer verified and already authorized by Amoy registry. No transaction sent.'
+             : 'PASS: Dedicated GitHub transfer signer verified. Registry is still controlled by the original custody wallet; authority handoff is pending. No transaction sent.');
+          } finally {provider.destroy();}
+          NODE
