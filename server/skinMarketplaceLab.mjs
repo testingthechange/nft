@@ -31,7 +31,7 @@ export async function skinMarket(accountId,body,{registeredAlbum}={}){
   }
   await db.query('BEGIN');
   try{
-   let notice=null;
+   let notice=null;let receipts=[];
    if(body.action==='list'){
     const item=registeredAlbum;
     if(!item||![item.registrationId,item.albumId,item.copyNumber].every(v=>['string','number'].includes(typeof v)&&String(v).trim().length>0&&String(v).length<=256))throw Error('INVALID_ASSET');
@@ -75,7 +75,14 @@ export async function skinMarket(accountId,body,{registeredAlbum}={}){
      else{
       if(!bid.payment_sent_at)throw Error('INVALID_TRANSFER_STATE');
       if(body.action==='payment_not_received')await db.query('UPDATE ajine_private.skin_lab_bids SET payment_not_received_at=now() WHERE id=$1',[bid.id]);
-      else await db.query('UPDATE ajine_private.skin_lab_bids SET released_at=now() WHERE id=$1',[bid.id]);
+      else {
+       const released=(await db.query('UPDATE ajine_private.skin_lab_bids SET released_at=now() WHERE id=$1 RETURNING released_at',[bid.id])).rows[0];
+       for(const [role,recipient] of [['buyer',bid.buyer_id],['seller',l.seller_id]]){
+        const n={id:'skin-lab-transfer-'+role+'-'+bid.id,bid:bid.id,recipient,kind:'transfer_'+role,title:l.title,amount:bid.bid_cents,date:released.released_at};
+        await db.query('INSERT INTO ajine_private.skin_lab_mail(id,bid_id,recipient_id,kind) VALUES($1,$2,$3,$4)',[n.id,n.bid,n.recipient,n.kind]);
+        receipts.push(n);
+       }
+      }
      }
     }
    }else if(body.action==='cancel'&&uuid.test(body.id||'')){
@@ -105,10 +112,22 @@ export async function skinMarket(accountId,body,{registeredAlbum}={}){
     notice={id:'skin-lab-response-'+b.id,bid:b.id,recipient:b.buyer_id,kind:'response',decision:body.decision,contact,amount:b.bid_cents};
    }else throw Error('INVALID_ACTION');
    if(notice)await db.query('INSERT INTO ajine_private.skin_lab_mail(id,bid_id,recipient_id,kind) VALUES($1,$2,$3,$4)',[notice.id,notice.bid,notice.recipient,notice.kind]);
-   await db.query('COMMIT');return {notice};
+   await db.query('COMMIT');return {notice,receipts};
   }catch(e){await db.query('ROLLBACK');throw e;}
  });
- if(!result.notice)return {...result,ok:true};
+ if(result.receipts?.length){
+  const statuses=await Promise.all(result.receipts.map(async n=>{
+   try{
+    const customer=await resolveLabRecipient(n.recipient);
+    const sent=await sendMarketplaceEmail({recipient:customer.email,subject:'AJINE TEST: Ownership Transfer Confirmation',body:[n.kind==='transfer_buyer'?'Your test album copy is now in My Collection.':'Your test album copy has been transferred out of My Collection.',n.title,'Agreed test price: USD '+(n.amount/100).toFixed(2),'Transfer date (UTC): '+new Date(n.date).toISOString(),'Test transfer reference: '+n.bid,'Open My Collection in the Provenance App.','Sandbox only. No real payment, Directus ownership change or Polygon transfer occurred.'].join('\n'),noticeId:n.id});
+    if(!sent.accepted)throw Error('MAIL_FAILED');
+    await withMarketplaceDatabase(db=>db.query('UPDATE ajine_private.skin_lab_mail SET accepted_at=now() WHERE id=$1',[n.id]));
+    return 'provider_accepted';
+   }catch{return 'pending';}
+  }));
+  return {ok:true,email:statuses.every(s=>s==='provider_accepted')?'provider_accepted':'pending'};
+ }
+ if(!result.notice)return {ok:true};
  const n=result.notice;
  try{
   const customer=await resolveLabRecipient(n.recipient);

@@ -21,7 +21,7 @@ ALTER TABLE ajine_private.skin_lab_bids ADD COLUMN IF NOT EXISTS cancelled_at ti
 ALTER TABLE ajine_private.skin_lab_bids DROP CONSTRAINT IF EXISTS skin_lab_bids_status_check;
 ALTER TABLE ajine_private.skin_lab_bids ADD CONSTRAINT skin_lab_bids_status_check CHECK(status IN ('pending','accepted','declined','cancelled'));
 ALTER TABLE ajine_private.skin_lab_mail DROP CONSTRAINT IF EXISTS skin_lab_mail_kind_check;
-ALTER TABLE ajine_private.skin_lab_mail ADD CONSTRAINT skin_lab_mail_kind_check CHECK(kind IN ('offer','response','cancellation'));
+ALTER TABLE ajine_private.skin_lab_mail ADD CONSTRAINT skin_lab_mail_kind_check CHECK(kind IN ('offer','response','cancellation','transfer_buyer','transfer_seller'));
 ALTER TABLE ajine_private.skin_lab_listings ADD COLUMN IF NOT EXISTS registration_id text;
 ALTER TABLE ajine_private.skin_lab_listings ADD COLUMN IF NOT EXISTS album_id text;
 ALTER TABLE ajine_private.skin_lab_listings ADD COLUMN IF NOT EXISTS copy_number text;
