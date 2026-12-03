@@ -25,7 +25,7 @@ export async function provenanceGateway(req,res,path,json,readJson){
  result=await requestProvenancePin(body.email);
  }else if(route==='auth/verify-pin'){const body=await readJson(req);result=await verifyProvenancePin(body?.challengeId,body?.code);}
  else if(route==='auth/profile')result=await provenanceProfile(token);
- else if(route==='albums'){res.setHeader('Cache-Control','no-store');result=await readProvenanceAlbums(token);}
+ else if(route==='albums'){res.setHeader('Cache-Control','no-store');result=await readProvenanceAlbums(token,{labCollection:true});}
  else if(route==='market'){
  const p=await provenanceProfile(token,{internal:true});
  if(p.status!==200||!allowedEmail(p.email)){json(res,403,{ok:false});return true;}
