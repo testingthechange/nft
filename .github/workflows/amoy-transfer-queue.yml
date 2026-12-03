@@ -11,6 +11,9 @@ on:
       - 'scripts/preflight-directus-transfer.mjs'
       - 'tests/directus-transfer-preflight.test.mjs'
       - 'scripts/writeback-directus-transfer.mjs'
+      - 'scripts/run-ownership-cycle.mjs'
+      - 'tests/ownership-cycle.test.mjs'
+      - '.github/workflows/ajine-ownership-automation.yml'
       - 'tests/directus-transfer-writeback.test.mjs'
       - 'server/encryptedCustomerRegistration.mjs'
       - 'package*.json'
@@ -26,6 +29,9 @@ on:
       - 'scripts/preflight-directus-transfer.mjs'
       - 'tests/directus-transfer-preflight.test.mjs'
       - 'scripts/writeback-directus-transfer.mjs'
+      - 'scripts/run-ownership-cycle.mjs'
+      - 'tests/ownership-cycle.test.mjs'
+      - '.github/workflows/ajine-ownership-automation.yml'
       - 'tests/directus-transfer-writeback.test.mjs'
       - 'server/encryptedCustomerRegistration.mjs'
       - 'package*.json'
@@ -45,3 +51,4 @@ jobs:
       - run: npm run test:nft:transfer-recording
       - run: npm run test:nft:directus-transfer
       - run: npm run test:nft:directus-writeback
+      - run: npm run test:nft:ownership-cycle
