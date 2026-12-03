@@ -17,6 +17,8 @@ on:
       - 'tests/directus-transfer-preflight.test.mjs'
       - 'scripts/writeback-directus-transfer.mjs'
       - 'scripts/run-ownership-cycle.mjs'
+      - 'server/latestConfirmedTransfers.mjs'
+      - 'tests/latest-confirmed-transfer.test.mjs'
       - 'scripts/preview-ownership-cycle.mjs'
       - 'tests/ownership-cycle-preview.test.mjs'
       - '.github/workflows/preview-ownership-automation.yml'
@@ -45,6 +47,8 @@ on:
       - 'tests/directus-transfer-preflight.test.mjs'
       - 'scripts/writeback-directus-transfer.mjs'
       - 'scripts/run-ownership-cycle.mjs'
+      - 'server/latestConfirmedTransfers.mjs'
+      - 'tests/latest-confirmed-transfer.test.mjs'
       - 'scripts/preview-ownership-cycle.mjs'
       - 'tests/ownership-cycle-preview.test.mjs'
       - '.github/workflows/preview-ownership-automation.yml'
@@ -74,5 +78,6 @@ jobs:
       - run: npm run test:nft:directus-writeback
       - run: npm run test:nft:ownership-cycle
       - run: npm run test:nft:ownership-preview
+      - run: node --test tests/latest-confirmed-transfer.test.mjs
       - run: node --test tests/copy25-one-shot.test.mjs
       - run: node --test tests/marketplace-confirmed-relist.test.mjs

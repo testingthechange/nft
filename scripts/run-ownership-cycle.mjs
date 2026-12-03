@@ -1,6 +1,7 @@
 // Private, fail-closed orchestration of two already-tested transfer stages.
 // No HTTP route and no secrets in source control. Run only from a trusted operator runner.
 import {withMarketplaceDatabase} from '../server/marketplacePersistence.mjs';
+import {latestConfirmedTransfersSql} from '../server/latestConfirmedTransfers.mjs';
 import {processOneQueuedTransfer} from './process-amoy-transfer-queue.mjs';
 import {preflightDirectusOwnership} from './preflight-directus-transfer.mjs';
 import {writebackDirectusOwner} from './writeback-directus-transfer.mjs';
@@ -18,10 +19,7 @@ export async function runOwnershipCycle({env=process.env,dbRunner=withMarketplac
 
  // Confirmed records may include an already-synchronized copy. Walk a bounded batch.
  // Each writeback still rechecks the chain, both parties and current Directus owner.
- const candidates=await dbRunner(async db=>(await db.query(`SELECT bid_id::text AS bid_id
-  FROM ajine_private.skin_lab_polygon_transfers
-  WHERE status='confirmed' AND transaction_hash IS NOT NULL AND confirmed_at IS NOT NULL
-  ORDER BY confirmed_at ASC LIMIT 100`)).rows);
+ const candidates=await dbRunner(async db=>(await db.query(latestConfirmedTransfersSql)).rows);
  for(const item of candidates){
   const bidId=item.bid_id;
   if(!uuid.test(bidId))throw Error('INVALID_CONFIRMED_BID_ID');
