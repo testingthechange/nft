@@ -36,3 +36,7 @@ test('aborts before writeback if chain fails',async()=>{
 test('blocks shared signer',async()=>{
  await assert.rejects(()=>runOwnershipCycle({env:{...enabled,AJINE_AMOY_MINT_ENABLED:'true'}}),/SHARED_SIGNER_ACTIVE/);
 });
+
+test('default worker invocation fails closed without initialization error',async()=>{
+ await assert.rejects(()=>runOwnershipCycle(),/OWNERSHIP_AUTOMATION_DISABLED/);
+});
