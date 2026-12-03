@@ -8,8 +8,8 @@ export async function skinMarket(accountId,body){
  if(!body||typeof body!=='object')throw Error('INVALID_INPUT');
  const result=await withMarketplaceDatabase(async db=>{
   if(body.action==='read'){
-   const listings=(await db.query('SELECT id,title,ask_cents,created_at,seller_id=$1 AS mine FROM ajine_private.skin_lab_listings WHERE withdrawn_at IS NULL ORDER BY created_at DESC LIMIT 100',[accountId])).rows;
-   const offers=(await db.query(`SELECT b.id,b.bid_cents,b.status,l.title,l.seller_id=$1 AS incoming FROM ajine_private.skin_lab_bids b JOIN ajine_private.skin_lab_listings l ON l.id=b.listing_id WHERE l.seller_id=$1 OR b.buyer_id=$1 ORDER BY b.created_at DESC LIMIT 100`,[accountId])).rows;
+   const listings=(await db.query('SELECT id,title,ask_cents,created_at,seller_id=$1 AS mine FROM ajine_private.skin_lab_listings WHERE withdrawn_at IS NULL AND NOT EXISTS(SELECT 1 FROM ajine_private.skin_lab_bids b WHERE b.listing_id=skin_lab_listings.id AND b.status=\'accepted\') ORDER BY created_at DESC LIMIT 100',[accountId])).rows;
+   const offers=(await db.query(`SELECT b.id,b.listing_id,b.bid_cents,b.status,l.title,l.seller_id=$1 AS incoming FROM ajine_private.skin_lab_bids b JOIN ajine_private.skin_lab_listings l ON l.id=b.listing_id WHERE l.seller_id=$1 OR b.buyer_id=$1 ORDER BY b.created_at DESC LIMIT 100`,[accountId])).rows;
    const postings=(await db.query(`SELECT l.id,l.title,l.ask_cents,l.created_at,CASE WHEN l.withdrawn_at IS NOT NULL THEN 'removed' WHEN EXISTS(SELECT 1 FROM ajine_private.skin_lab_bids b WHERE b.listing_id=l.id AND b.status='accepted') THEN 'reserved' ELSE 'active' END AS status,(SELECT count(*)::int FROM ajine_private.skin_lab_bids b WHERE b.listing_id=l.id AND b.status='pending') AS pending_offers FROM ajine_private.skin_lab_listings l WHERE l.seller_id=$1 ORDER BY l.created_at DESC`,[accountId])).rows;
    return {listings,offers,postings};
   }
@@ -28,13 +28,27 @@ export async function skinMarket(accountId,body){
    }else if(body.action==='bid'&&uuid.test(body.id||'')){
     const l=(await db.query('SELECT * FROM ajine_private.skin_lab_listings WHERE id=$1 FOR UPDATE',[body.id])).rows[0];
     if(!l||l.withdrawn_at||l.seller_id===accountId)throw Error('INVALID_LISTING');
+    if((await db.query("SELECT 1 FROM ajine_private.skin_lab_bids WHERE listing_id=$1 AND status='accepted'",[l.id])).rowCount)throw Error('LISTING_RESERVED');
     const id=randomUUID();
     await db.query('INSERT INTO ajine_private.skin_lab_bids(id,listing_id,buyer_id,bid_cents) VALUES($1,$2,$3,$4)',[id,l.id,accountId,cents(body.amount)]);
     notice={id:'skin-lab-offer-'+id,bid:id,recipient:l.seller_id,kind:'offer'};
    }else if(body.action==='respond'&&uuid.test(body.id||'')&&['accepted','declined'].includes(body.decision)){
+    const l=(await db.query("SELECT l.* FROM ajine_private.skin_lab_listings l JOIN ajine_private.skin_lab_bids b ON b.listing_id=l.id WHERE b.id=$1 AND l.seller_id=$2 FOR UPDATE OF l",[body.id,accountId])).rows[0];
+    if(!l||l.withdrawn_at)throw Error('INVALID_LISTING');
+    let contact='';
+    if(body.decision==='accepted'){
+     if((await db.query("SELECT 1 FROM ajine_private.skin_lab_bids WHERE listing_id=$1 AND status='accepted'",[l.id])).rowCount)throw Error('LISTING_RESERVED');
+     const method=body.contactMethod;
+     if(body.consent!==true||!['email','phone','both'].includes(method))throw Error('CONTACT_CONSENT_REQUIRED');
+     const email=typeof body.contactEmail==='string'?body.contactEmail.trim():'';
+     const phone=typeof body.contactPhone==='string'?body.contactPhone.trim():'';
+     if(method!=='phone'&&(email.length>254||!/^\S+@[^\s@]+\.[^\s@]+$/.test(email)||/[\r\n]/.test(email)))throw Error('INVALID_CONTACT_EMAIL');
+     if(method!=='email'&&(!/^\+?[0-9 ()-]{7,25}$/.test(phone)||phone.replace(/\D/g,'').length<7))throw Error('INVALID_CONTACT_PHONE');
+     contact=[method!=='phone'?'Email: '+email:'',method!=='email'?'Cell phone: '+phone:''].filter(Boolean).join('\n');
+    }
     const b=(await db.query(`UPDATE ajine_private.skin_lab_bids b SET status=$3 FROM ajine_private.skin_lab_listings l WHERE b.id=$1 AND b.listing_id=l.id AND l.seller_id=$2 AND b.status='pending' RETURNING b.*`,[body.id,accountId,body.decision])).rows[0];
     if(!b)throw Error('INVALID_OFFER');
-    notice={id:'skin-lab-response-'+b.id,bid:b.id,recipient:b.buyer_id,kind:'response'};
+    notice={id:'skin-lab-response-'+b.id,bid:b.id,recipient:b.buyer_id,kind:'response',decision:body.decision,contact,amount:b.bid_cents};
    }else throw Error('INVALID_ACTION');
    if(notice)await db.query('INSERT INTO ajine_private.skin_lab_mail(id,bid_id,recipient_id,kind) VALUES($1,$2,$3,$4)',[notice.id,notice.bid,notice.recipient,notice.kind]);
    await db.query('COMMIT');return {notice};
@@ -44,7 +58,7 @@ export async function skinMarket(accountId,body){
  const n=result.notice;
  try{
   const customer=await resolveLabRecipient(n.recipient);
-  const sent=await sendMarketplaceEmail({recipient:customer.email,subject:n.kind==='offer'?'AJINE TEST: New buyer offer':'AJINE TEST: Seller response',body:n.kind==='offer'?'A buyer submitted a test bid. Open your Skin marketplace Seller Inbox to review. No payment or transfer occurred.':'The seller responded to your test bid. Open your Skin marketplace to review. No payment or transfer occurred.',noticeId:n.id});
+  const sent=await sendMarketplaceEmail({recipient:customer.email,subject:n.kind==='offer'?'AJINE TEST: New buyer offer':'AJINE TEST: Seller response',body:n.kind==='offer'?'A buyer submitted a test bid. Open your Skin marketplace Seller Inbox to review. No payment or transfer occurred.':n.decision==='accepted'?'Your test offer was accepted. Agreed price: USD '+(n.amount/100).toFixed(2)+'\n'+n.contact+'\nNo payment or transfer occurred.':'Your test offer was declined. No payment or transfer occurred.',noticeId:n.id});
   if(!sent.accepted)throw Error('MAIL_FAILED');
   await withMarketplaceDatabase(db=>db.query('UPDATE ajine_private.skin_lab_mail SET accepted_at=now() WHERE id=$1',[n.id]));
   return {ok:true,email:'provider_accepted'};
