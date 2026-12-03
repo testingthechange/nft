@@ -10,6 +10,8 @@ on:
       - '.github/workflows/amoy-transfer-queue.yml'
       - 'scripts/preflight-directus-transfer.mjs'
       - 'tests/directus-transfer-preflight.test.mjs'
+      - 'scripts/writeback-directus-transfer.mjs'
+      - 'tests/directus-transfer-writeback.test.mjs'
       - 'server/encryptedCustomerRegistration.mjs'
       - 'package*.json'
   push:
@@ -23,6 +25,8 @@ on:
       - '.github/workflows/amoy-transfer-queue.yml'
       - 'scripts/preflight-directus-transfer.mjs'
       - 'tests/directus-transfer-preflight.test.mjs'
+      - 'scripts/writeback-directus-transfer.mjs'
+      - 'tests/directus-transfer-writeback.test.mjs'
       - 'server/encryptedCustomerRegistration.mjs'
       - 'package*.json'
 permissions:
@@ -40,3 +44,4 @@ jobs:
       - run: npm run test:nft:transfer-queue
       - run: npm run test:nft:transfer-recording
       - run: npm run test:nft:directus-transfer
+      - run: npm run test:nft:directus-writeback

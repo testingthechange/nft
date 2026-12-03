@@ -5,7 +5,7 @@ import {resolveLabClerkOwner} from '../server/encryptedCustomerRegistration.mjs'
 import {inspectTransfer} from './inspect-one-amoy-transfer.mjs';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export async function preflightDirectusOwnership(bidId,{env=process.env,request=fetch,dbRunner=withMarketplaceDatabase,resolveOwner=resolveLabClerkOwner,inspect=inspectTransfer}={}){
+export async function preflightDirectusOwnership(bidId,{env=process.env,request=fetch,dbRunner=withMarketplaceDatabase,resolveOwner=resolveLabClerkOwner,inspect=inspectTransfer,includePrivateOwners=false}={}){
  if(!uuid.test(bidId||''))throw Error('INVALID_BID_ID');
  if(!env.AJINE_DIRECTUS_TOKEN)throw Error('DIRECTUS_TOKEN_MISSING');
  const rows=await dbRunner(async db=>(await db.query(`SELECT q.registration_id,q.album_id,q.copy_number,q.seller_id,q.buyer_id,
@@ -35,7 +35,8 @@ export async function preflightDirectusOwnership(bidId,{env=process.env,request=
  const state=row.registered_owner_id===sellerOwner?'ready':row.registered_owner_id===buyerOwner?'already_updated':'owner_conflict';
  if(state==='owner_conflict')throw Error('DIRECTUS_OWNER_CONFLICT');
  return {ok:true,readOnly:true,bidId,registrationId:q.registration_id,copyNumber:q.copy_number,
-  polygonVerified:true,directusOwnerState:state,mayWrite:false};
+  polygonVerified:true,directusOwnerState:state,mayWrite:false,
+  ...(includePrivateOwners?{sellerOwner,buyerOwner}:{} )};
 }
 if(process.argv[1]?.endsWith('/preflight-directus-transfer.mjs')){
  preflightDirectusOwnership(process.argv[2]).then(x=>console.log(JSON.stringify(x)))
