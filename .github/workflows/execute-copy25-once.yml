@@ -1,0 +1,43 @@
+name: Execute Copy 25 ownership transfer once (Amoy sandbox)
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Type EXECUTE_COPY25_AMOY_TEST to submit ONE Polygon Amoy transaction'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: ajine-amoy-ownership-cycle
+  cancel-in-progress: false
+jobs:
+  run-once:
+    if: inputs.confirmation == 'EXECUTE_COPY25_AMOY_TEST' && vars.AJINE_OWNERSHIP_AUTOMATION_ENABLED != 'true'
+    environment: ajine-amoy-testnet
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      AJINE_COPY25_ONESHOT_CONFIRM: ${{ inputs.confirmation }}
+      AJINE_COPY25_ONESHOT_BID: '245b210b-a46e-413b-9c5c-e37fd2dfaa33'
+      AJINE_OWNERSHIP_AUTOMATION_ENABLED: 'false'
+      AJINE_AMOY_MINT_ENABLED: 'false'
+      AJINE_AMOY_BURN_ENABLED: 'false'
+      AJINE_CAMPAIGN_DATABASE_URL: ${{ secrets.AJINE_CAMPAIGN_DATABASE_URL }}
+      PGSSLMODE: verify-full
+      AJINE_CUSTOMER_REGISTRY_KEY: ${{ secrets.AJINE_CUSTOMER_REGISTRY_KEY }}
+      AJINE_CUSTOMER_CLERK_ISSUER: ${{ secrets.AJINE_CUSTOMER_CLERK_ISSUER }}
+      AJINE_DIRECTUS_TOKEN: ${{ secrets.AJINE_DIRECTUS_TOKEN }}
+      POLYGON_AMOY_RPC_URL: ${{ secrets.POLYGON_AMOY_RPC_URL }}
+      AJINE_AMOY_TRANSFER_SIGNER_PRIVATE_KEY: ${{ secrets.AJINE_AMOY_TRANSFER_SIGNER_PRIVATE_KEY }}
+      AJINE_AMOY_CUSTODY_ADDRESS: ${{ secrets.AJINE_AMOY_CUSTODY_ADDRESS }}
+      AJINE_AMOY_NFT_CONTRACT: '0xa8d7598d2be127727f15667f4f5b4773ff1ec361'
+      AJINE_AMOY_TRANSFER_REGISTRY: '0xe2114C4d103d620a716B9AFb6fa82bd1d317B45b'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - name: Process only Copy 25 pending bid and verify Directus readback
+        run: node scripts/run-copy25-once.mjs
