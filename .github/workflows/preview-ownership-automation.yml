@@ -1,0 +1,25 @@
+name: Preview AJINE ownership automation (read only)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ajine-amoy-testnet
+    env:
+      AJINE_CAMPAIGN_DATABASE_URL: ${{ secrets.AJINE_CAMPAIGN_DATABASE_URL }}
+      PGSSLMODE: verify-full
+      AJINE_CUSTOMER_REGISTRY_KEY: ${{ secrets.AJINE_CUSTOMER_REGISTRY_KEY }}
+      AJINE_CUSTOMER_CLERK_ISSUER: ${{ secrets.AJINE_CUSTOMER_CLERK_ISSUER }}
+      AJINE_DIRECTUS_TOKEN: ${{ secrets.AJINE_DIRECTUS_TOKEN }}
+      POLYGON_AMOY_RPC_URL: ${{ secrets.POLYGON_AMOY_RPC_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - name: Preview queue and Directus reconciliation (no signing key)
+        run: node scripts/preview-ownership-cycle.mjs
