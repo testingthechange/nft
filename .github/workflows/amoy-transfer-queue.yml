@@ -21,6 +21,8 @@ on:
       - '.github/workflows/ajine-ownership-automation.yml'
       - 'tests/directus-transfer-writeback.test.mjs'
       - 'server/encryptedCustomerRegistration.mjs'
+      - 'server/skinMarketplaceLab.mjs'
+      - 'tests/marketplace-confirmed-relist.test.mjs'
       - 'package*.json'
   push:
     branches: [main]
@@ -44,6 +46,8 @@ on:
       - '.github/workflows/ajine-ownership-automation.yml'
       - 'tests/directus-transfer-writeback.test.mjs'
       - 'server/encryptedCustomerRegistration.mjs'
+      - 'server/skinMarketplaceLab.mjs'
+      - 'tests/marketplace-confirmed-relist.test.mjs'
       - 'package*.json'
 permissions:
   contents: read
@@ -64,3 +68,4 @@ jobs:
       - run: npm run test:nft:directus-writeback
       - run: npm run test:nft:ownership-cycle
       - run: npm run test:nft:ownership-preview
+      - run: node --test tests/marketplace-confirmed-relist.test.mjs
