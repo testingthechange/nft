@@ -41,14 +41,16 @@ export async function readProvenanceAlbums(token,{env=process.env,request=fetch,
   }
   if(batch.length<100){
    if(labCollection){
-    const transfers=await withMarketplaceDatabase(async db=>(await db.query(`SELECT l.registration_id,l.album_id,l.copy_number,l.seller_id=$1 AS outgoing,b.held_at,b.released_at FROM ajine_private.skin_lab_listings l JOIN ajine_private.skin_lab_bids b ON b.listing_id=l.id WHERE b.status='accepted' AND b.held_at IS NOT NULL AND l.registration_id IS NOT NULL AND (l.seller_id=$1 OR b.buyer_id=$1)`,[p.accountId])).rows);
-    for(const t of transfers){
-     const i=albums.findIndex(a=>String(a.registrationId)===t.registration_id);
-     // A held seller copy leaves the available collection; the queue retains it.
-     // Buyer collection receives it only after the seller's final release.
-     if(t.outgoing){if(i>=0)albums.splice(i,1);}
-     else if(t.released_at && i<0)albums.push({registrationId:t.registration_id,albumId:t.album_id,copyNumber:t.copy_number,registrationDate:t.released_at,labTransferred:true});
-    }
+    const heldOutgoing=await withMarketplaceDatabase(async db=>(await db.query(`SELECT DISTINCT l.registration_id
+     FROM ajine_private.skin_lab_listings l
+     JOIN ajine_private.skin_lab_bids b ON b.listing_id=l.id
+     WHERE l.seller_id=$1 AND l.withdrawn_at IS NULL
+       AND b.status='accepted' AND b.held_at IS NOT NULL
+       AND l.registration_id IS NOT NULL`,[p.accountId])).rows);
+    const locked=new Set(heldOutgoing.map(t=>String(t.registration_id)));
+    // Keep locked copies visible in Seller Inbox, not in the saleable collection.
+    // Buyer collection is authoritative Directus only, after Polygon+Directus settlement.
+    for(let i=albums.length-1;i>=0;i--)if(locked.has(String(albums[i].registrationId)))albums.splice(i,1);
    }
    if(albums.some(a=>a.albumId==='ALBUM-BETA-share_475784')){
     try{
