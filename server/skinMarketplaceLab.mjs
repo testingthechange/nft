@@ -128,7 +128,7 @@ export async function skinMarket(accountId,body,{registeredAlbum}={}){
   }));
   return {ok:true,email:statuses.every(s=>s==='provider_accepted')?'provider_accepted':'pending'};
  }
- if(!result.notice)return {ok:true};
+ if(!result.notice)return {...result,ok:true};
  const n=result.notice;
  try{
   const customer=await resolveLabRecipient(n.recipient);
