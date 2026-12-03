@@ -27,4 +27,8 @@ ALTER TABLE ajine_private.skin_lab_listings ADD COLUMN IF NOT EXISTS album_id te
 ALTER TABLE ajine_private.skin_lab_listings ADD COLUMN IF NOT EXISTS copy_number text;
 CREATE UNIQUE INDEX IF NOT EXISTS skin_lab_one_active_registration ON ajine_private.skin_lab_listings(registration_id) WHERE withdrawn_at IS NULL AND registration_id IS NOT NULL;
 ALTER TABLE ajine_private.skin_lab_bids ADD COLUMN IF NOT EXISTS buyer_ready_at timestamptz;
+ALTER TABLE ajine_private.skin_lab_bids ADD COLUMN IF NOT EXISTS held_at timestamptz;
+ALTER TABLE ajine_private.skin_lab_bids ADD COLUMN IF NOT EXISTS payment_sent_at timestamptz;
+ALTER TABLE ajine_private.skin_lab_bids ADD COLUMN IF NOT EXISTS payment_not_received_at timestamptz;
+ALTER TABLE ajine_private.skin_lab_bids ADD COLUMN IF NOT EXISTS released_at timestamptz;
 COMMIT;
