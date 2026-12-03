@@ -11,3 +11,7 @@ test('invalid bid identifiers are rejected before signer use',async()=>{
 test('mint or burn signer activity blocks recording',async()=>{
  await assert.rejects(recordOneTransfer('a3d25456-982e-4c75-b31b-83f64bec1295',{env:{AJINE_AMOY_TRANSFER_EXECUTE:'RECORD_ONE_AMOY_TRANSFER',AJINE_AMOY_BURN_ENABLED:'true'}}),/SHARED_SIGNER_ACTIVE/);
 });
+
+test('automated transfers require a dedicated signing key',async()=>{
+ await assert.rejects(recordOneTransfer('a3d25456-982e-4c75-b31b-83f64bec1295',{env:{AJINE_AMOY_TRANSFER_EXECUTE:'RECORD_ONE_AMOY_TRANSFER'}}),/DEDICATED_TRANSFER_SIGNER_REQUIRED/);
+});
