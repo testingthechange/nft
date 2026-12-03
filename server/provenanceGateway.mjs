@@ -42,7 +42,7 @@ export async function provenanceGateway(req,res,path,json,readJson){
  const {status,...payload}=result;
  json(res,status,{ok:status===200,...payload});
  }catch(e){
- const known=['CANCEL_CONFIRMATION_REQUIRED','CONTACT_CONSENT_REQUIRED','INVALID_CONTACT_EMAIL','INVALID_CONTACT_PHONE','LISTING_RESERVED','INVALID_OFFER','INVALID_LISTING','RESOLVE_OFFERS_FIRST','INVALID_AMOUNT'];
+ const known=['INVALID_ASSET','ASSET_ALREADY_LISTED','CANCEL_CONFIRMATION_REQUIRED','CONTACT_CONSENT_REQUIRED','INVALID_CONTACT_EMAIL','INVALID_CONTACT_PHONE','LISTING_RESERVED','INVALID_OFFER','INVALID_LISTING','RESOLVE_OFFERS_FIRST','INVALID_AMOUNT'];
  if(route==='market'){
   const reason=known.includes(e?.message)?e.message:null;
   console.warn('PROVENANCE_MARKET_FAILURE',reason||(/^[0-9A-Z]{5}$/.test(e?.code||'')?e.code:'INTERNAL'));
