@@ -36,7 +36,7 @@ export async function provenanceGateway(req,res,path,json,readJson){
  const item=a.albums?.find(x=>String(x.registrationId)===String(body.registrationId));
  if(!item){json(res,400,{ok:false});return true;}
  result={status:200,...await skinMarket(p.accountId,{action:'list',amount:body.amount},{registeredAlbum:item})};
- }else if(['read','bid','respond','edit','remove','cancel','ready','prepare','payment_sent','payment_not_received','release'].includes(body?.action))result={status:200,...await skinMarket(p.accountId,body)};
+ }else if(['read','messages','mark_read','bid','respond','edit','remove','cancel','ready','prepare','payment_sent','payment_not_received','release'].includes(body?.action))result={status:200,...await skinMarket(p.accountId,body)};
  else result={status:400};
  if(body?.action==='read'&&Array.isArray(result.listings)&&result.listings.some(l=>l.album_id==='ALBUM-BETA-share_475784')){
   try{
@@ -49,7 +49,7 @@ export async function provenanceGateway(req,res,path,json,readJson){
  const {status,...payload}=result;
  json(res,status,{ok:status===200,...payload});
  }catch(e){
- const known=['TRANSFER_CONFIRMATION_REQUIRED','INVALID_TRANSFER_STATE','READINESS_CONFIRMATION_REQUIRED','INVALID_ASSET','ASSET_ALREADY_LISTED','CANCEL_CONFIRMATION_REQUIRED','CONTACT_CONSENT_REQUIRED','INVALID_CONTACT_EMAIL','INVALID_CONTACT_PHONE','LISTING_RESERVED','INVALID_OFFER','INVALID_LISTING','RESOLVE_OFFERS_FIRST','INVALID_AMOUNT'];
+ const known=['TRANSFER_CONFIRMATION_REQUIRED','INVALID_TRANSFER_STATE','READINESS_CONFIRMATION_REQUIRED','INVALID_ASSET','ASSET_ALREADY_LISTED','CANCEL_CONFIRMATION_REQUIRED','CONTACT_CONSENT_REQUIRED','INVALID_CONTACT_EMAIL','INVALID_CONTACT_PHONE','LISTING_RESERVED','INVALID_OFFER','INVALID_LISTING','RESOLVE_OFFERS_FIRST','INVALID_AMOUNT','INVALID_MESSAGE'];
  if(route==='market'){
   const reason=known.includes(e?.message)?e.message:null;
   console.warn('PROVENANCE_MARKET_FAILURE',reason||(/^[0-9A-Z]{5}$/.test(e?.code||'')?e.code:'INTERNAL'));
