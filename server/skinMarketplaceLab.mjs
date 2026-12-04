@@ -38,6 +38,16 @@ export async function retireConfirmedTransferredListing(db,registrationId,accoun
 export async function skinMarket(accountId,body,{registeredAlbum}={}){
  if(!body||typeof body!=='object')throw Error('INVALID_INPUT');
  const result=await withMarketplaceDatabase(async db=>{
+  if(body.action==='messages'){
+   const messages=(await db.query(`SELECT e.id,e.bid_id,b.listing_id,l.title,e.kind,e.created_at,e.read_at,e.role FROM ajine_private.skin_lab_messages e JOIN ajine_private.skin_lab_bids b ON b.id=e.bid_id JOIN ajine_private.skin_lab_listings l ON l.id=b.listing_id WHERE e.recipient_id=$1 ORDER BY e.created_at DESC NULLS LAST,e.id DESC`,[accountId])).rows;
+   return {messages,unread:{seller:messages.filter(m=>m.role==='seller'&&!m.read_at).length,buyer:messages.filter(m=>m.role==='buyer'&&!m.read_at).length}};
+  }
+  if(body.action==='mark_read'){
+   if(typeof body.id!=='string'||body.id.length>200)throw Error('INVALID_MESSAGE');
+   const updated=await db.query('UPDATE ajine_private.skin_lab_messages SET read_at=COALESCE(read_at,now()) WHERE id=$1 AND recipient_id=$2 RETURNING id,read_at',[body.id,accountId]);
+   if(!updated.rowCount)throw Error('INVALID_MESSAGE');
+   return {message:updated.rows[0]};
+  }
   if(body.action==='read'){
    const listings=(await db.query('SELECT id,title,ask_cents,created_at,album_id,copy_number,seller_id=$1 AS mine FROM ajine_private.skin_lab_listings WHERE registration_id IS NOT NULL AND withdrawn_at IS NULL AND NOT EXISTS(SELECT 1 FROM ajine_private.skin_lab_bids b WHERE b.listing_id=skin_lab_listings.id AND b.status=\'accepted\') ORDER BY created_at DESC LIMIT 100',[accountId])).rows;
    const offers=(await db.query(`SELECT b.id,b.listing_id,b.bid_cents,b.status,b.buyer_ready_at,b.held_at,b.payment_sent_at,b.payment_not_received_at,b.released_at,(l.registration_id IS NOT NULL) AS asset_bound,l.title,l.seller_id=$1 AS incoming,CASE WHEN b.buyer_id=$1 AND b.status='accepted' THEN b.contact_envelope END AS contact_envelope FROM ajine_private.skin_lab_bids b JOIN ajine_private.skin_lab_listings l ON l.id=b.listing_id WHERE l.seller_id=$1 OR b.buyer_id=$1 ORDER BY b.created_at DESC LIMIT 100`,[accountId])).rows;
