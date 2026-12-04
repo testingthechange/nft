@@ -1,3 +1,4 @@
+import {readVerifiedBlockRadiusManifest} from './nftBetaMetadataEndpoint.mjs';
 import {skinMarket} from './skinMarketplaceLab.mjs';
 import {readProvenanceAlbums} from './provenanceAlbums.mjs';
 import {requestProvenancePin,verifyProvenancePin,provenanceProfile,revokeProvenanceSession} from './provenanceIdentity.mjs';
@@ -37,6 +38,12 @@ export async function provenanceGateway(req,res,path,json,readJson){
  result={status:200,...await skinMarket(p.accountId,{action:'list',amount:body.amount},{registeredAlbum:item})};
  }else if(['read','bid','respond','edit','remove','cancel','ready','prepare','payment_sent','payment_not_received','release'].includes(body?.action))result={status:200,...await skinMarket(p.accountId,body)};
  else result={status:400};
+ if(body?.action==='read'&&Array.isArray(result.listings)&&result.listings.some(l=>l.album_id==='ALBUM-BETA-share_475784')){
+  try{
+   const manifest=await readVerifiedBlockRadiusManifest({});
+   result.listings=result.listings.map(l=>l.album_id==='ALBUM-BETA-'+manifest.shareId?{...l,album_title:manifest.albumTitle,artist:manifest.artist,coverUrl:manifest.coverUrl}:l);
+  }catch{ /* Preserve marketplace availability if published artwork is unavailable. */ }
+ }
  }
  else result=await revokeProvenanceSession(token);
  const {status,...payload}=result;
