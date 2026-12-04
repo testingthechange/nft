@@ -48,7 +48,7 @@ export async function verifyProvenancePin(id,code){
  await db.query('UPDATE ajine_private.provenance_pin_challenges SET attempts=attempts+1,consumed=$2 WHERE id=$1',[id,valid]);
  if(!valid)return {status:401};
  const token=random();
- await db.query("INSERT INTO ajine_private.provenance_sessions(token_hash,account_id,expires_at) VALUES($1,$2,now()+interval '30 minutes')",[hash(token),c.account_id]);
+ await db.query("INSERT INTO ajine_private.provenance_sessions(token_hash,account_id,expires_at) VALUES($1,$2,now()+interval '7 days')",[hash(token),c.account_id]);
  return {status:200,sessionToken:token};
  });
 }
@@ -59,6 +59,7 @@ export async function provenanceProfile(token,{internal=false}={}){
  const recipient=await resolveLabRecipient(session.account_id);
  const customer=await resolveRegisteredSkinCustomer(recipient.email);
  if(!customer||customer.accountId!==session.account_id)return {status:401};
+ await database(db=>db.query("UPDATE ajine_private.provenance_sessions SET expires_at=now()+interval '7 days' WHERE token_hash=$1 AND expires_at>now() AND expires_at<now()+interval '6 days'",[hash(token)]));
  return {status:200,firstName:customer.firstName,lastName:customer.lastName,email:customer.email,...(internal?{accountId:session.account_id}:{})};
 }
 export async function revokeProvenanceSession(token){
