@@ -27,13 +27,23 @@ export function generateAlbumBack({registration,album,rules}){
   return {title:clean(t.title),seconds:t.durationSeconds,guests:t.featuredArtists.map(a=>clean(a)).join(', ')};
  });
  const lines=[];
- function add(v,size=24){for(const chunk of String(v).match(/.{1,54}/gu)||[''])lines.push({value:chunk,size});}
- add(clean(album.title),38);add(clean(album.artist),28);add(edition+' / '+rarity);add('Copy '+copy_number);
- if(r.edition_quantity!=null){if(!positive(r.edition_quantity))throw Error('INVALID_EDITION_QUANTITY');add('Edition quantity: '+r.edition_quantity);}
- tracks.forEach((t,i)=>{add(String(i+1).padStart(2,'0')+'  '+t.title+'  '+time(t.seconds));if(t.guests)add('Featuring: '+t.guests,20);});
- add('Total running time: '+time(tracks.reduce((s,t)=>s+t.seconds,0)));add('BLOCK RADIUS / AJINE',22);
- let y=48;const body=lines.map(l=>{y+=l.size+12;return '<text x="48" y="'+y+'" font-size="'+l.size+'">'+esc(l.value)+'</text>';}).join('');
- const height=Math.max(1000,y+48);
- const svg='<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="'+height+'" viewBox="0 0 1200 '+height+'"><rect width="100%" height="100%" fill="'+background_color_hex+'"/><g font-family="monospace" fill="'+text_color_hex+'">'+body+'</g></svg>';
+ let y=60;
+ const txt=(v,x,size,extra='')=>lines.push('<text x="'+x+'" y="'+y+'" font-size="'+size+'" '+extra+'>'+esc(v)+'</text>');
+ const wrap=(v,x,size,max,extra='')=>{for(const chunk of String(v).match(new RegExp('.{1,'+max+'}','gu'))||['']){y+=size+12;txt(chunk,x,size,extra);}};
+ const divider=()=>{y+=28;lines.push('<path d="M60 '+y+' H1140" stroke="'+text_color_hex+'" stroke-opacity=".3"/>');y+=24;};
+ const roman=['','I','II','III','IV','V','VI','VII','VIII','IX','X'];
+ const e=/^Beta (\\d+)$/.exec(edition);
+ wrap(clean(album.title),60,52,30,'font-weight="700"');
+ wrap(clean(album.artist),60,30,55);
+ divider();
+ y+=24;txt('EDITION',60,22);txt('RARITY',620,22);
+ y+=48;txt(e&&roman[Number(e[1])]||edition,60,38,'font-weight="700"');txt(rarity,620,38,'font-weight="700"');
+ y+=50;txt('Copy #'+String(n).padStart(3,'0'),60,30);
+ if(r.edition_quantity!=null){if(!positive(r.edition_quantity))throw Error('INVALID_EDITION_QUANTITY');txt('Edition quantity: '+r.edition_quantity,1140,26,'text-anchor="end"');}
+ divider();y+=24;txt('TRACKLIST',60,22,'font-weight="700"');
+ tracks.forEach((t,i)=>{y+=44;txt(String(i+1).padStart(2,'0'),60,26);txt(time(t.seconds),1140,28,'text-anchor="end"');const chunks=t.title.match(/.{1,35}/gu)||[''];chunks.forEach((chunk,j)=>{if(j)y+=36;txt(chunk,130,28);});if(t.guests)wrap('Featuring: '+t.guests,130,22,55,'opacity=".75"');});
+ divider();y+=30;txt('Total running time: '+time(tracks.reduce((s,t)=>s+t.seconds,0)),60,28);y+=70;txt('BLOCK RADIUS / AJINE',600,24,'text-anchor="middle" font-weight="700"');
+ const height=Math.max(1200,y+60);
+ const svg='<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="'+height+'" viewBox="0 0 1200 '+height+'"><rect width="100%" height="100%" fill="'+background_color_hex+'"/><g font-family="Arial, sans-serif" fill="'+text_color_hex+'">'+lines.join('')+'</g></svg>';
  return {svg,record:{registration_id,album_id,copy_number,manifest_id,rules_version,edition,rarity,background_color_name,background_color_hex,text_color_hex,design_template,artwork_sha256:createHash('sha256').update(svg).digest('hex'),status:'pending'}};
 }
