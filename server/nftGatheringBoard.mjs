@@ -25,7 +25,7 @@ export const NFT_GATHERING_BOARD_GROUPS = Object.freeze([
   "albumArtwork", "albumCoverStamps", "returnToThirdParty", "exportRequest", "futureBurnJingleCards",
 ]);
 
-export function buildNftGatheringBoard({ verifiedRegistration = null, mockRegistration = null, verifiedPolygon = null, verifiedExport = null } = {}) {
+export function buildNftGatheringBoard({ verifiedRegistration = null, mockRegistration = null, verifiedPolygon = null, verifiedExport = null, verifiedAlbumArtwork = null } = {}) {
   // A test-only preview MUST NOT be presented as a confirmed customer registration.
   // Actual authorization/payment checks belong to the trusted registration service.
   const verified = verifiedRegistration?.verified === true;
@@ -57,6 +57,9 @@ export function buildNftGatheringBoard({ verifiedRegistration = null, mockRegist
     /^0x[0-9a-fA-F]{64}$/.test(p.transactionHash ?? '') &&
     typeof p.tokenId === 'string' && /^[1-9][0-9]*$/.test(p.tokenId);
   if (p != null && !polygonReady) throw new Error('Invalid or mismatched Polygon readback');
+  const a = verifiedAlbumArtwork;
+  if(a!=null && (!verified || a.albumId!==r.album_id || !a.manifestId || !Array.isArray(a.tracks) || !a.tracks.length || a.tracks.some(t=>t.version!=='album'||!Number.isSafeInteger(t.durationSeconds)||t.durationSeconds<=0))) throw Error('Invalid album artwork projection');
+  const artworkSlot=value=>slot("thirdparty.published-manifest","nft.album-back-generator",a?value:null);
   const polygonValue = key => polygonReady ? p[key] : null;
   return Object.freeze({
     version: "ajine-nft-gathering-board-v1",
@@ -97,6 +100,12 @@ export function buildNftGatheringBoard({ verifiedRegistration = null, mockRegist
         verificationStatus: slot(POLYGON, "nft.provenance+thirdparty.myCollection"),
       }),
       albumArtwork: group({
+        manifestId: artworkSlot(a?.manifestId),
+        albumTitle: artworkSlot(a?.title),
+        artist: artworkSlot(a?.artist),
+        releaseDate: artworkSlot(a?.releaseDate),
+        albumPlaylist: artworkSlot(a?.tracks),
+        totalDurationSeconds: artworkSlot(a?.tracks.reduce((sum,t)=>sum+t.durationSeconds,0)),
         originalCoverUrl: slot("thirdparty.published-album", "nft.album-assembly"),
         releaseYear: slot("thirdparty.published-album", "nft.album-assembly+thirdparty.myCollection"),
         assembledMetadataUri: slot(ASSEMBLY, "nft.NFT_Registry+thirdparty.myCollection"),

@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {gatherAlbumBackArtwork} from '../server/albumBackGathering.mjs';
+const input={verifiedRegistration:{verified:true,record:{registration_id:'10',album_id:'ALBUM-BETA-share_475784',album_copy_number:'COPY-BETA-10',registered_owner_id:'fixture',purchase_transaction_id:'fixture',registration_date:'2026-11-27'}}};
+const row=()=>({share_id:'share_475784',publishId:'fixture-publication',publishedAt:'2026-11-27T00:00:00Z',title:'Beta fixture',artist:'Fixture artist',releaseDate:'2026-11-27',album:{playlist:[{slot:2,title:'Second'},{slot:1,title:'First'}]},tracks:[{slot:1,title:'First',duration:120,featuredArtists:[]},{slot:2,title:'Second',duration:60,featuredArtists:['Guest']}],bridges:[{slot:3,title:'Excluded'}]});
+const run=(r)=>gatherAlbumBackArtwork(input,{fetcher:async(url,options)=>{assert.equal(new URL(url).origin,'https://directus-otul.onrender.com');assert.equal(options.redirect,'error');return {ok:true,json:async()=>({data:[r]})};}});
+test('lands six artwork slots in published playlist order without persistence',async()=>{const b=await run(row());const a=b.groups.albumArtwork;for(const k of ['manifestId','albumTitle','artist','releaseDate','albumPlaylist','totalDurationSeconds'])assert.equal(a[k].status,'ready');assert.deepEqual(a.albumPlaylist.value.map(t=>t.title),['Second','First']);assert.equal(a.totalDurationSeconds.value,180);assert.equal(b.identity.copyNumber,'COPY-BETA-10');assert.equal(b.stored,false);assert.equal(b.minted,false);});
+test('rejects missing explicit playlist',async()=>{const r=row();delete r.album.playlist;await assert.rejects(run(r),/ALBUM_PLAYLIST_MISSING/);});
+test('rejects unverified featured artist mapping',async()=>{const r=row();delete r.tracks[0].featuredArtists;await assert.rejects(run(r),/FEATURED_ARTISTS_MAPPING_UNVERIFIED/);});
+test('rejects mismatched publication',async()=>{const r=row();r.share_id='share_999';await assert.rejects(run(r),/PUBLISHED_MANIFEST_MISSING/);});
