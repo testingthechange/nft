@@ -41,7 +41,18 @@ export async function readAlbumBackManifest(board,{fetcher=fetch}={}){
  if(board?.mode!=='verified_projection'||board.groups?.registration?.albumId?.status!=='ready')throw Error('VERIFIED_REGISTRATION_REQUIRED');
  const share=/^ALBUM-BETA-(share_[0-9]+)$/.exec(board.groups.registration.albumId.value)?.[1];
  if(!share)throw Error('UNSUPPORTED_ALBUM_ID');
- const response=await fetcher('https://smartb5ajine.onrender.com/api/manifests/'+encodeURIComponent(share),{redirect:'error',headers:{Accept:'application/json'},signal:AbortSignal.timeout(15000)});
- if(!response.ok)throw Error('PUBLISHED_MANIFEST_HTTP_'+response.status);
- return projectAlbumBackManifest(board,await response.json());
+ const url=new URL('https://directus-otul.onrender.com/items/player_manifests');
+ url.searchParams.set('filter[_or][0][share_id][_eq]',share);
+ url.searchParams.set('filter[_or][1][shareId][_eq]',share);
+ url.searchParams.set('limit','50');
+ url.searchParams.set('fields','*');
+ const response=await fetcher(url.href,{redirect:'error',headers:{Accept:'application/json'},signal:AbortSignal.timeout(15000)});
+ if(!response.ok)throw Error('COMMERCIAL_MANIFEST_HTTP_'+response.status);
+ const rows=(await response.json()).data;
+ if(!Array.isArray(rows)||rows.length>=50)throw Error('MANIFEST_CANDIDATES_UNVERIFIED');
+ const candidates=rows.filter(r=>(r.shareId||r.share_id)===share&&str(r.publishId)&&Number.isFinite(Date.parse(r.publishedAt))&&arr(r.tracks).length).sort((a,b)=>Date.parse(b.publishedAt)-Date.parse(a.publishedAt));
+ if(!candidates.length)throw Error('PUBLISHED_MANIFEST_MISSING');
+ if(candidates.length>1&&Date.parse(candidates[0].publishedAt)===Date.parse(candidates[1].publishedAt))throw Error('AMBIGUOUS_PUBLICATION');
+ const row=candidates[0];
+ return projectAlbumBackManifest(board,{...row,shareId:share});
 }
