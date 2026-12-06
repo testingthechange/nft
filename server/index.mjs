@@ -549,6 +549,25 @@ createServer(async (req, res) => {
       }
       return;
     }
+    if (path === '/api/pipeline2/export-holding-room/outgoing-preview') {
+      res.setHeader('Cache-Control','no-store');
+      if(req.method!=='POST'){json(res,405,{error:'method_not_allowed'});return;}
+      if(!pipeline2ConnectionEnabled()){json(res,503,{error:'connection_disabled'});return;}
+      const expected=Buffer.from(process.env.AJINE_PIPELINE2_CONNECTION_TOKEN);
+      const header=req.headers.authorization||'';
+      const supplied=Buffer.from(header.startsWith('Bearer ')?header.slice(7):'');
+      if(supplied.length!==expected.length||!timingSafeEqual(supplied,expected)){json(res,401,{error:'unauthorized'});return;}
+      let body;
+      try{body=await readJson(req);}catch(e){json(res,e.http||400,{error:'invalid_request'});return;}
+      if(!body||Object.keys(body).join(',')!=='request_id'||typeof body.request_id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.request_id)){json(res,422,{error:'invalid_request'});return;}
+      try{
+        const {previewHoldingRoomOutgoing}=await import('./exportHoldingRoomPreview.mjs');
+        const receipt=await previewHoldingRoomOutgoing(body.request_id);
+        console.info('AJINE_EXPORT_OUTGOING_PREVIEW_READY',JSON.stringify({request_id:body.request_id,delivery_enabled:false}));
+        json(res,200,{ok:true,...receipt});
+      }catch(e){json(res,422,{ok:false,error:'export_outgoing_held',delivery_enabled:false,execution_enabled:false});}
+      return;
+    }
     if (path === '/api/pipeline2/export-board/authorization') {
       if (req.method !== 'POST') { json(res,405,{error:'method_not_allowed'}); return; }
       if (!pipeline2ConnectionEnabled()) { json(res,503,{error:'connection_disabled'}); return; }
