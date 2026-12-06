@@ -549,6 +549,29 @@ createServer(async (req, res) => {
       }
       return;
     }
+    if (path === '/api/pipeline2/export-board/preview') {
+      if (req.method !== 'POST') { json(res,405,{error:'method_not_allowed'}); return; }
+      if (!pipeline2ConnectionEnabled()) { json(res,503,{error:'connection_disabled'}); return; }
+      const expected = Buffer.from(process.env.AJINE_PIPELINE2_CONNECTION_TOKEN);
+      const header = req.headers.authorization || '';
+      const supplied = Buffer.from(header.startsWith('Bearer ') ? header.slice(7) : '');
+      if (supplied.length !== expected.length || !timingSafeEqual(supplied,expected)) { json(res,401,{error:'unauthorized'}); return; }
+      let body;
+      try { body = await readJson(req); } catch(error) { json(res,error.http || 400,{error:error.message}); return; }
+      if (!body || Object.keys(body).sort().join(',') !== 'contract_address,copy_number,event_type,network,registration_id,request_id,schema_version,token_id' ||
+          body.schema_version !== 1 || body.event_type !== 'pipeline5.export.preview' || body.network !== 'polygon-amoy' ||
+          !/^[A-Za-z0-9_-]{8,100}$/.test(typeof body.request_id==='string'?body.request_id:'') ||
+          !/^[1-9][0-9]*$/.test(typeof body.registration_id==='string'?body.registration_id:'') ||
+          !/^COPY-BETA-[1-9][0-9]*$/.test(typeof body.copy_number==='string'?body.copy_number:'') ||
+          !/^[1-9][0-9]*$/.test(typeof body.token_id==='string'?body.token_id:'') ||
+          !/^0x[0-9a-f]{40}$/i.test(typeof body.contract_address==='string'?body.contract_address:'')) {
+        json(res,422,{error:'invalid_export_preview'}); return;
+      }
+      const board = buildNftGatheringBoard({verifiedExport:body});
+      console.info('AJINE_EXPORT_BOARD_RECEIVED',JSON.stringify({request_id:body.request_id,registration_id:body.registration_id}));
+      json(res,200,{ok:true,board:'gathering-board',request_id:body.request_id,export_slots:board.groups.exportRequest,stored:false,ownershipVerified:false,execution_enabled:false});
+      return;
+    }
     if (path === '/api/pipeline2/burn-board/preview') {
       if (req.method !== 'POST') { json(res,405,{error:'method_not_allowed'}); return; }
       if (!pipeline2ConnectionEnabled()) { json(res,503,{error:'connection_disabled'}); return; }
