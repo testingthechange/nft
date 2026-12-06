@@ -22,10 +22,10 @@ const BURN = "future.pipeline-2";
 
 export const NFT_GATHERING_BOARD_GROUPS = Object.freeze([
   "registration", "customer", "albumRarity", "polygon", "provenance",
-  "albumArtwork", "albumCoverStamps", "returnToThirdParty", "futureBurnJingleCards",
+  "albumArtwork", "albumCoverStamps", "returnToThirdParty", "exportRequest", "futureBurnJingleCards",
 ]);
 
-export function buildNftGatheringBoard({ verifiedRegistration = null, mockRegistration = null, verifiedPolygon = null } = {}) {
+export function buildNftGatheringBoard({ verifiedRegistration = null, mockRegistration = null, verifiedPolygon = null, verifiedExport = null } = {}) {
   // A test-only preview MUST NOT be presented as a confirmed customer registration.
   // Actual authorization/payment checks belong to the trusted registration service.
   const verified = verifiedRegistration?.verified === true;
@@ -120,6 +120,12 @@ export function buildNftGatheringBoard({ verifiedRegistration = null, mockRegist
       }),
       // Intentionally separate from the album rarity printer and its database.
       // No card engine, burn, Jingle release or Swag delivery is activated.
+      exportRequest: group({
+        requestId: slot("thirdparty.verified-export", "nft.export-registry", verifiedExport?.request_id),
+        registrationId: slot("thirdparty.verified-export", "nft.export-registry", verifiedExport?.registration_id),
+        copyNumber: slot("thirdparty.verified-export", "nft.export-registry", verifiedExport?.copy_number),
+        tokenId: slot("thirdparty.verified-export", "nft.export-registry", verifiedExport?.token_id),
+      }),
       futureBurnJingleCards: group({
         burnProofReference: slot(BURN, "nft.future-burn-registry"),
         cardRarityAssignment: slot("future.card-rarity-printer", "nft.future-card-rarity-database"),
