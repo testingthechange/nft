@@ -1,0 +1,21 @@
+import {writeFile} from 'node:fs/promises';
+import {gatherAlbumBackPreview} from '../server/albumBackPreview.mjs';
+const token=process.env.AJINE_DIRECTUS_ADMIN_TOKEN;
+if(!token)throw Error('NFT Directus token required');
+const [registrationId,albumId,copyNumber,campaignId]=process.argv.slice(2);
+if(!registrationId||!/^ALBUM-BETA-share_[0-9]+$/.test(albumId||'')||!/^COPY-BETA-[1-9][0-9]*$/.test(copyNumber||''))throw Error('Usage: preview-album-back.mjs registrationId albumId copyNumber [campaignId]');
+const url=new URL('https://directus-on-nft.onrender.com/items/Album_Edition_Rules');
+url.searchParams.set('filter[album_id][_eq]',albumId);
+url.searchParams.set('filter[enabled][_eq]','true');
+url.searchParams.set('limit','100');
+url.searchParams.set('fields','album_id,campaign_id,rules_version,edition,rarity,background_color_name,background_color_hex,text_color_hex,start_copy,end_copy,edition_quantity,design_template,enabled');
+const response=await fetch(url,{headers:{Authorization:'Bearer '+token,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(30000)});
+if(!response.ok)throw Error('EDITION_RULES_HTTP_'+response.status);
+const rules=(await response.json()).data;
+if(!Array.isArray(rules)||!rules.length||rules.length>=100)throw Error('EDITION_RULES_UNVERIFIED');
+if(!campaignId&&rules.some(r=>r.campaign_id))throw Error('CAMPAIGN_ID_REQUIRED');
+// Explicit operator-supplied test identity, not independent registration verification.
+const result=await gatherAlbumBackPreview({verifiedRegistration:{verified:true,record:{registration_id:registrationId,album_id:albumId,album_copy_number:copyNumber}}},{rules,campaignId});
+const path='album-back-preview-'+copyNumber+'.svg';
+await writeFile(path,result.svg,{flag:'wx'});
+console.log(JSON.stringify({path,previewOnly:true,registrationEvidence:'operator-supplied test identity',stored:false,minted:false,record:result.record},null,2));
