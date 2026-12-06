@@ -695,6 +695,19 @@ createServer(async (req, res) => {
       });
       return;
     }
+    if(path==='/api/registration/album-back/trigger'){
+      if(req.method!=='POST'||req.headers.origin){json(res,403,{ok:false});return;}
+      if(process.env.AJINE_ALBUM_BACK_AUTOMATION_ENABLED!=='true'){json(res,503,{ok:false});return;}
+      const token=process.env.AJINE_ALBUM_BACK_RETURN_TOKEN||'';
+      const expected=Buffer.from('Bearer '+token),supplied=Buffer.from(req.headers.authorization||'');
+      if(token.length<32||expected.length!==supplied.length||!timingSafeEqual(expected,supplied)){json(res,401,{ok:false});return;}
+      const body=await readJson(req);
+      const id=body?.registrationId,min=process.env.AJINE_ALBUM_BACK_MIN_REGISTRATION_ID;
+      if(typeof id!=='string'||! /^[1-9][0-9]{0,17}$/.test(id)||! /^[1-9][0-9]{0,17}$/.test(min||'')||BigInt(id)<BigInt(min)){json(res,400,{ok:false});return;}
+      const {queueAlbumBackRegistration}=await import('./albumBackAutomation.mjs');
+      void queueAlbumBackRegistration(id).then(()=>console.info('AJINE_ALBUM_BACK_EVENT_DELIVERED',JSON.stringify({registrationId:id}))).catch(e=>console.warn('AJINE_ALBUM_BACK_EVENT_HELD',JSON.stringify({registrationId:id,code:/^[A-Z_0-9]{1,80}$/.test(e.message??'')?e.message:'UNCLASSIFIED'})));
+      json(res,202,{ok:true,accepted:true});return;
+    }
     if (path === BETA_SIGNAL_PATH) {
       // Browser metadata ONLY. No customer IDs, token or payment data ever accepted.
       if (!BETA_SIGNAL_ENABLED) { json(res, 503, {error:'beta_signal_disabled'}); return; }
