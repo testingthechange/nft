@@ -45,7 +45,8 @@ export async function provenanceGateway(req,res,path,json,readJson){
  const reg=preview.package.registration;
  if(!a.albums?.some(x=>String(x.registrationId)===reg.registrationId&&x.copyNumber===reg.copyNumber&&x.albumId===reg.albumId)){json(res,403,{ok:false});return true;}
  console.info('AJINE_PHONE_EXPORT_PREVIEW_READY',JSON.stringify({request_id:body.request_id,fields:11}));
- result={status:200,...preview,mode:'phone_test_preview'};
+ json(res,200,{ok:true,...preview,mode:'phone_test_preview'});
+ return true;
  }
  else if(route==='market'){
  const p=await provenanceProfile(token,{internal:true});
