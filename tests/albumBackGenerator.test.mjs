@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {generateAlbumBack} from '../server/albumBackGenerator.mjs';
+const input=()=>({registration:{registrationId:'10',albumId:'album-1',copyNumber:'COPY-BETA-10'},album:{albumId:'album-1',manifestId:'manifest-1',title:'Album & Title',artist:'Artist',tracks:[{version:'album',title:'Song <One>',durationSeconds:125,featuredArtists:['Guest']},{version:'album',title:'Song Two',durationSeconds:65,featuredArtists:[]}]},rules:[{enabled:true,album_id:'album-1',start_copy:1,end_copy:20,rules_version:'beta-v1',edition:'Beta Edition',rarity:'Standard',background_color_name:'Blue',background_color_hex:'#123456',text_color_hex:'#ffffff',design_template:'beta-back-v1'}]});
+test('generates escaped artwork and deterministic pending record',()=>{const a=generateAlbumBack(input());assert.match(a.svg,/Song &lt;One&gt;  2:05/);assert.match(a.svg,/Featuring: Guest/);assert.match(a.svg,/Total running time: 3:10/);assert.match(a.svg,/#123456/);assert.equal(a.record.status,'pending');assert.equal(a.record.artwork_sha256,generateAlbumBack(input()).record.artwork_sha256);});
+test('rejects overlapping rules',()=>{const a=input();a.rules.push({...a.rules[0]});assert.throws(()=>generateAlbumBack(a),/AMBIGUOUS/);});
+test('rejects missing rules',()=>{const a=input();a.rules=[];assert.throws(()=>generateAlbumBack(a),/MISSING/);});
+test('rejects bridge versions and missing durations',()=>{const a=input();a.album.tracks[0].version='bridge';assert.throws(()=>generateAlbumBack(a),/INVALID_ALBUM_TRACK/);a.album.tracks[0].version='album';a.album.tracks[0].durationSeconds=null;assert.throws(()=>generateAlbumBack(a),/INVALID_ALBUM_TRACK/);});
+test('rejects mismatched album identity',()=>{const a=input();a.album.albumId='other';assert.throws(()=>generateAlbumBack(a),/MISMATCH/);});
+test('rejects invalid colors',()=>{const a=input();a.rules[0].background_color_hex='url(x)';assert.throws(()=>generateAlbumBack(a),/INVALID_COLOR/);});
