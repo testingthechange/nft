@@ -17,6 +17,7 @@ export async function provenanceGateway(req,res,path,json,readJson){
  if(!enabled()){json(res,503,{ok:false,error:'provenance_auth_inactive'});return true;}
  if(req.method!==methods[route]){json(res,405,{ok:false});return true;}
  if(!pilotAccess(req)){json(res,403,{ok:false});return true;}
+ let exportStage='authentication';
  try{
  let result;
  const token=typeof req.headers.authorization==='string'&&req.headers.authorization.startsWith('Bearer ')?req.headers.authorization.slice(7):'';
@@ -31,14 +32,19 @@ export async function provenanceGateway(req,res,path,json,readJson){
  res.setHeader('Cache-Control','no-store');
  const p=await provenanceProfile(token,{internal:true});
  if(p.status!==200||!allowedEmail(p.email)){json(res,403,{ok:false});return true;}
+ exportStage='request_validation';
  const body=await readJson(req);
  if(!body||Object.keys(body).join(',')!=='request_id'||typeof body.request_id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.request_id)){json(res,400,{ok:false});return true;}
+ exportStage='ownership_lookup';
  const a=await readProvenanceAlbums(token,{labCollection:true});
  if(a.status!==200){json(res,403,{ok:false});return true;}
+ exportStage='holding_room_read';
  const {previewHoldingRoomOutgoing}=await import('./exportHoldingRoomPreview.mjs');
  const preview=await previewHoldingRoomOutgoing(body.request_id);
+ exportStage='ownership_match';
  const reg=preview.package.registration;
  if(!a.albums?.some(x=>String(x.registrationId)===reg.registrationId&&x.copyNumber===reg.copyNumber&&x.albumId===reg.albumId)){json(res,403,{ok:false});return true;}
+ console.info('AJINE_PHONE_EXPORT_PREVIEW_READY',JSON.stringify({request_id:body.request_id,fields:11}));
  result={status:200,...preview,mode:'phone_test_preview'};
  }
  else if(route==='market'){
@@ -63,6 +69,10 @@ export async function provenanceGateway(req,res,path,json,readJson){
  const {status,...payload}=result;
  json(res,status,{ok:status===200,...payload});
  }catch(e){
+ if(route==='export/preview'){
+  const safe=['EXPORT_PREVIEW_HELD','EXPORT_PREVIEW_INCOMPLETE','ALBUM_READBACK_UNAVAILABLE'];
+  console.warn('AJINE_PHONE_EXPORT_PREVIEW_FAILURE',JSON.stringify({stage:exportStage,reason:safe.includes(e?.message)?e.message:/^[0-9A-Z]{5}$/.test(e?.code||'')?e.code:'INTERNAL'}));
+ }
  const known=['TRANSFER_CONFIRMATION_REQUIRED','INVALID_TRANSFER_STATE','READINESS_CONFIRMATION_REQUIRED','INVALID_ASSET','ASSET_ALREADY_LISTED','CANCEL_CONFIRMATION_REQUIRED','CONTACT_CONSENT_REQUIRED','INVALID_CONTACT_EMAIL','INVALID_CONTACT_PHONE','LISTING_RESERVED','INVALID_OFFER','INVALID_LISTING','RESOLVE_OFFERS_FIRST','INVALID_AMOUNT','INVALID_MESSAGE'];
  if(route==='market'){
   const reason=known.includes(e?.message)?e.message:null;
