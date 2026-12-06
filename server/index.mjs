@@ -567,9 +567,9 @@ createServer(async (req, res) => {
           !/^0x[0-9a-f]{40}$/i.test(typeof body.contract_address==='string'?body.contract_address:'')) {
         json(res,422,{error:'invalid_export_preview'}); return;
       }
-      const board = buildNftGatheringBoard({verifiedExport:body});
+      const exportSlots = Object.fromEntries(Object.entries({requestId:body.request_id,registrationId:body.registration_id,copyNumber:body.copy_number,tokenId:body.token_id}).map(([key,value])=>[key,{value,status:'ready'}]));
       console.info('AJINE_EXPORT_BOARD_RECEIVED',JSON.stringify({request_id:body.request_id,registration_id:body.registration_id}));
-      json(res,200,{ok:true,board:'gathering-board',request_id:body.request_id,export_slots:board.groups.exportRequest,stored:false,ownershipVerified:false,execution_enabled:false});
+      json(res,200,{ok:true,board:'gathering-board',request_id:body.request_id,export_slots:exportSlots,landing_board:'export-board',stored:false,ownershipVerified:false,execution_enabled:false});
       return;
     }
     if (path === '/api/pipeline2/burn-board/preview') {
