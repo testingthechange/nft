@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {previewAlbumBack} from '../server/albumBackPreview.mjs';
+const identity={registrationId:'10',albumId:'ALBUM-BETA-share_475784',copyNumber:'COPY-BETA-10'};
+const ready=value=>({status:'ready',value});
+const board=()=>({mode:'verified_projection',stored:false,minted:false,identity,groups:{registration:Object.fromEntries(Object.entries(identity).map(([k,v])=>[k,ready(v)])),albumArtwork:{manifestId:ready('fixture'),albumTitle:ready('Beta Max'),artist:ready('Artist'),albumPlaylist:ready([{version:'album',title:'Second',durationSeconds:60,featuredArtists:['Guest']},{version:'album',title:'First',durationSeconds:120,featuredArtists:[]}]),totalDurationSeconds:ready(180)}}});
+const rules=[{enabled:true,album_id:identity.albumId,start_copy:1,end_copy:20,rules_version:'fixture',edition:'Fixture',rarity:'Fixture',background_color_name:'Black',background_color_hex:'#000000',text_color_hex:'#FFFFFF',design_template:'beta-back-v1'}];
+test('renders ordered preview without persistence',()=>{const p=previewAlbumBack(board(),rules);assert.equal(p.previewOnly,true);assert.equal(p.stored,false);assert.equal(p.minted,false);assert.ok(p.svg.indexOf('Second')<p.svg.indexOf('First'));assert.match(p.svg,/Featuring: Guest/);assert.match(p.svg,/3:00/);});
+test('rejects missing artwork',()=>{const b=board();delete b.groups.albumArtwork.manifestId;assert.throws(()=>previewAlbumBack(b,rules),/ARTWORK_NOT_READY/);});
+test('rejects inconsistent duration',()=>{const b=board();b.groups.albumArtwork.totalDurationSeconds.value=1;assert.throws(()=>previewAlbumBack(b,rules),/ARTWORK_DURATION_MISMATCH/);});
+test('rejects mismatched registration and missing rules',()=>{const b=board();b.groups.registration.copyNumber=ready('11');assert.throws(()=>previewAlbumBack(b,rules),/REGISTRATION_IDENTITY_MISMATCH/);assert.throws(()=>previewAlbumBack(board(),[]),/EDITION_RULE_MISSING_OR_AMBIGUOUS/);});
