@@ -22,7 +22,7 @@ const BURN = "future.pipeline-2";
 
 export const NFT_GATHERING_BOARD_GROUPS = Object.freeze([
   "registration", "customer", "albumRarity", "polygon", "provenance",
-  "albumArtwork", "albumCoverStamps", "returnToThirdParty", "futureBurnJingleCards", "exportRequest",
+  "albumArtwork", "albumCoverStamps", "returnToThirdParty", "exportRequest", "futureBurnJingleCards",
 ]);
 
 export function buildNftGatheringBoard({ verifiedRegistration = null, mockRegistration = null, verifiedPolygon = null, verifiedExport = null } = {}) {
