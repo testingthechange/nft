@@ -12,7 +12,7 @@ export async function provenanceGateway(req,res,path,json,readJson){
  if(!path.startsWith(PROVENANCE_PREFIX))return false;
  const route=path.slice(PROVENANCE_PREFIX.length);
  if(route==='status'){json(res,req.method==='GET'?200:405,req.method==='GET'?{ok:true,version:1,authentication:enabled()?'controlled':'inactive'}:{ok:false});return true;}
- const methods={'auth/request-pin':'POST','auth/verify-pin':'POST','auth/profile':'GET','auth/logout':'POST','albums':'GET','market':'POST'};
+ const methods={'auth/request-pin':'POST','auth/verify-pin':'POST','auth/profile':'GET','auth/logout':'POST','albums':'GET','export/preview':'POST','market':'POST'};
  if(!Object.hasOwn(methods,route)){json(res,404,{ok:false});return true;}
  if(!enabled()){json(res,503,{ok:false,error:'provenance_auth_inactive'});return true;}
  if(req.method!==methods[route]){json(res,405,{ok:false});return true;}
@@ -27,6 +27,20 @@ export async function provenanceGateway(req,res,path,json,readJson){
  }else if(route==='auth/verify-pin'){const body=await readJson(req);result=await verifyProvenancePin(body?.challengeId,body?.code);}
  else if(route==='auth/profile')result=await provenanceProfile(token);
  else if(route==='albums'){res.setHeader('Cache-Control','no-store');result=await readProvenanceAlbums(token,{labCollection:true});}
+ else if(route==='export/preview'){
+ res.setHeader('Cache-Control','no-store');
+ const p=await provenanceProfile(token,{internal:true});
+ if(p.status!==200||!allowedEmail(p.email)){json(res,403,{ok:false});return true;}
+ const body=await readJson(req);
+ if(!body||Object.keys(body).join(',')!=='request_id'||typeof body.request_id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.request_id)){json(res,400,{ok:false});return true;}
+ const a=await readProvenanceAlbums(token,{labCollection:true});
+ if(a.status!==200){json(res,403,{ok:false});return true;}
+ const {previewHoldingRoomOutgoing}=await import('./exportHoldingRoomPreview.mjs');
+ const preview=await previewHoldingRoomOutgoing(body.request_id);
+ const reg=preview.package.registration;
+ if(!a.albums?.some(x=>String(x.registrationId)===reg.registrationId&&x.copyNumber===reg.copyNumber&&x.albumId===reg.albumId)){json(res,403,{ok:false});return true;}
+ result={status:200,...preview,mode:'phone_test_preview'};
+ }
  else if(route==='market'){
  const p=await provenanceProfile(token,{internal:true});
  if(p.status!==200||!allowedEmail(p.email)){json(res,403,{ok:false});return true;}
