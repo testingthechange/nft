@@ -46,7 +46,7 @@ export async function readAlbumBackManifest(board,{fetcher=fetch}={}){
  url.searchParams.set('filter[_or][1][shareId][_eq]',share);
  url.searchParams.set('limit','50');
  url.searchParams.set('fields','share_id,shareId,publishId,publishedAt,albumTitle,artistName,releaseDate_,manifestUrl,tracks,status_');
- const response=await fetcher(url.href,{redirect:'error',headers:{Accept:'application/json'},signal:AbortSignal.timeout(15000)});
+ let response;try{response=await fetcher(url.href,{redirect:'error',headers:{Accept:'application/json'},signal:AbortSignal.timeout(30000)});}catch(e){throw new Error('COMMERCIAL_MANIFEST_FETCH_FAILED: '+(e?.name||'network_error'),{cause:e});}
  if(!response.ok)throw Error('COMMERCIAL_MANIFEST_HTTP_'+response.status);
  const rows=(await response.json()).data;
  if(!Array.isArray(rows)||rows.length>=50)throw Error('MANIFEST_CANDIDATES_UNVERIFIED');
@@ -57,7 +57,7 @@ export async function readAlbumBackManifest(board,{fetcher=fetch}={}){
  if(row.status_!=='live')throw Error('MANIFEST_NOT_LIVE');
  const expected='https://smartb5ajine.onrender.com/api/manifests/'+share;
  if(row.manifestUrl!==expected)throw Error('MANIFEST_URL_MISMATCH');
- const linkedResponse=await fetcher(expected,{redirect:'error',headers:{Accept:'application/json'},signal:AbortSignal.timeout(15000)});
+ let linkedResponse;try{linkedResponse=await fetcher(expected,{redirect:'error',headers:{Accept:'application/json'},signal:AbortSignal.timeout(30000)});}catch(e){throw new Error('LINKED_MANIFEST_FETCH_FAILED: '+(e?.name||'network_error'),{cause:e});}
  if(!linkedResponse.ok)throw Error('LINKED_MANIFEST_HTTP_'+linkedResponse.status);
  const raw=await linkedResponse.json();
  const linked=obj(raw.data??raw);
