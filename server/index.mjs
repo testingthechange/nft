@@ -549,6 +549,23 @@ createServer(async (req, res) => {
       }
       return;
     }
+    if (path === '/api/pipeline2/export-board/authorization') {
+      if (req.method !== 'POST') { json(res,405,{error:'method_not_allowed'}); return; }
+      if (!pipeline2ConnectionEnabled()) { json(res,503,{error:'connection_disabled'}); return; }
+      const expected=Buffer.from(process.env.AJINE_PIPELINE2_CONNECTION_TOKEN);
+      const header=req.headers.authorization||'';
+      const supplied=Buffer.from(header.startsWith('Bearer ')?header.slice(7):'');
+      if(supplied.length!==expected.length||!timingSafeEqual(supplied,expected)){json(res,401,{error:'unauthorized'});return;}
+      let body;
+      try{body=await readJson(req);}catch(e){json(res,e.http||400,{error:e.message});return;}
+      try{
+        const {stageExportRequest}=await import('./pipeline2ExportRegistry.mjs');
+        const receipt=await stageExportRequest(body);
+        console.info('AJINE_EXPORT_REGISTRY_STORED',JSON.stringify({requestId:receipt.requestId,status:receipt.status}));
+        json(res,200,{ok:true,board:'export-board',...receipt});
+      }catch(e){json(res,422,{ok:false,error:'export_authorization_held',stored:false,execution_enabled:false});}
+      return;
+    }
     if (path === '/api/pipeline2/export-board/preview') {
       if (req.method !== 'POST') { json(res,405,{error:'method_not_allowed'}); return; }
       if (!pipeline2ConnectionEnabled()) { json(res,503,{error:'connection_disabled'}); return; }
