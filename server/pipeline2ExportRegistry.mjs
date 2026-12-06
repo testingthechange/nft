@@ -25,8 +25,8 @@ export async function stageExportRequest(b){
     if(!matches(pending))throw Error('EXPORT_PENDING_CONFLICT');
     row=pending;
    }else{
-    const prior=(await db.query('SELECT id FROM ajine_private.export_requests WHERE agreement_id=$1 LIMIT 1',[b.agreement_id])).rows[0];
-    if((b.action==='renew')!==Boolean(prior))throw Error('EXPORT_LIFECYCLE_CONFLICT');
+    const prior=(await db.query('SELECT * FROM ajine_private.export_requests WHERE agreement_id=$1 ORDER BY created_at DESC LIMIT 1',[b.agreement_id])).rows[0];
+    if((b.action==='renew'&&!prior)||(prior&&(!matches(prior)||prior.status!=='withdrawn')))throw Error('EXPORT_LIFECYCLE_CONFLICT');
     row=(await db.query('INSERT INTO ajine_private.export_requests(id,agreement_id,registration_id,copy_number,network,contract_address,token_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',[b.request_id,b.agreement_id,b.registration_id,b.copy_number,...asset])).rows[0];
    }
    await db.query('COMMIT');
