@@ -12,6 +12,13 @@ async function readDirectus(collection,params,token){
  if(!Array.isArray(rows))throw Error('ARTWORK_DIRECTUS_INVALID');
  return rows;
 }
+const inFlight=new Map();
+export function queueAlbumBackRegistration(registrationId,options={}){
+ if(inFlight.has(registrationId))return inFlight.get(registrationId);
+ if(inFlight.size>=10)return Promise.reject(Error('ARTWORK_WORKER_BUSY'));
+ const task=processAlbumBackRegistration(registrationId,options).finally(()=>inFlight.delete(registrationId));
+ inFlight.set(registrationId,task);return task;
+}
 export async function processAlbumBackRegistration(registrationId,{env=process.env,verify=readVerifiedBetaRegistration,read=readDirectus,gather=gatherAlbumBackPreview,store=storeAlbumBack,deliver=deliverAlbumBackReturn}={}){
  const token=env.AJINE_DIRECTUS_ADMIN_TOKEN;
  if(!token)throw Error('ARTWORK_TOKEN_REQUIRED');
@@ -50,7 +57,7 @@ export function startAlbumBackAutomation(env=process.env){
  const ids=await pendingIds(env,after);
  for(const id of ids){
  after=id;
- try{await processAlbumBackRegistration(id,{env});console.info('AJINE_ALBUM_BACK_DELIVERED',JSON.stringify({registrationId:id}));}
+ try{await queueAlbumBackRegistration(id,{env});console.info('AJINE_ALBUM_BACK_DELIVERED',JSON.stringify({registrationId:id}));}
  catch(e){console.warn('AJINE_ALBUM_BACK_HELD',JSON.stringify({registrationId:id,code:/^[A-Z_0-9]{1,80}$/.test(e.message??'')?e.message:'UNCLASSIFIED'}));}
  }
  if(ids.length<10)after='0';
