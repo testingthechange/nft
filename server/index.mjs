@@ -585,8 +585,17 @@ createServer(async (req, res) => {
         json(res,422,{error:'invalid_export_preview'}); return;
       }
       const exportSlots = Object.fromEntries(Object.entries({requestId:body.request_id,registrationId:body.registration_id,copyNumber:body.copy_number,tokenId:body.token_id}).map(([key,value])=>[key,{value,status:'ready'}]));
+      let nftEvidence;
+      try {
+        const {readExportNftSlots}=await import('./exportGatheringNft.mjs');
+        nftEvidence=await readExportNftSlots(body);
+      } catch(e) {
+        console.warn('AJINE_EXPORT_NFT_EVIDENCE_HELD',JSON.stringify({request_id:body.request_id}));
+        json(res,422,{ok:false,error:'export_nft_evidence_held',execution_enabled:false});return;
+      }
+      console.info('AJINE_EXPORT_NFT_EVIDENCE_READY',JSON.stringify({request_id:body.request_id,registration_id:body.registration_id,source:nftEvidence.source,slots:Object.keys(nftEvidence.slots).length,freshChainVerified:false}));
       console.info('AJINE_EXPORT_BOARD_RECEIVED',JSON.stringify({request_id:body.request_id,registration_id:body.registration_id}));
-      json(res,200,{ok:true,board:'gathering-board',request_id:body.request_id,export_slots:exportSlots,landing_board:'export-board',stored:false,ownershipVerified:false,execution_enabled:false});
+      json(res,200,{ok:true,board:'gathering-board',request_id:body.request_id,export_slots:exportSlots,nft_evidence:nftEvidence,landing_board:'export-board',stored:false,ownershipVerified:false,execution_enabled:false});
       return;
     }
     if (path === '/api/pipeline2/burn-board/preview') {
