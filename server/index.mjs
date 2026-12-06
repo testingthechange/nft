@@ -1092,6 +1092,7 @@ createServer(async (req, res) => {
 }).listen(PORT, '0.0.0.0', () => {
   console.log('AJINE NFT API listening on port ' + PORT);
   startArenaScheduledManufacturing();
+  import('./albumBackAutomation.mjs').then(m=>m.startAlbumBackAutomation()).catch(()=>console.error('AJINE_ALBUM_BACK_START_HELD'));
   // Explicit operator-triggered recovery; no HTTP exposure or burn execution.
   if(process.env.AJINE_JINGLE_REGISTRATION_RESERVATION_ID){
     import('./pipeline2JingleRegistration.mjs')
