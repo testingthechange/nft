@@ -27,15 +27,15 @@ export function projectAlbumBackManifest(board,payload){
   const t=candidates[0];
   if(t.version&&t.version!=='album')throw Error('NON_ALBUM_TRACK');
   const name=first(p.title,t.title);
-  const duration=Number(t.duration);
+  const duration=Number(t.durationSeconds??t.duration);
   if(!name||!Number.isFinite(duration)||duration<=0||duration>86400)throw Error('ALBUM_TRACK_METADATA_MISSING');
   // Never infer featured guests from generic performer credits.
   // Explicit featuredArtists mapping must be verified before live generation.
-  const guests=t.featuredArtists;
+  const guests=typeof t.featuredArtist==='string' ? (str(t.featuredArtist)?[str(t.featuredArtist)]:[]) : t.featuredArtists;
   if(!Array.isArray(guests)||guests.some(g=>!str(g)))throw Error('FEATURED_ARTISTS_MAPPING_UNVERIFIED');
   return {version:'album',title:name,durationSeconds:Math.round(duration),featuredArtists:guests.map(str)};
  });
- return {albumId,manifestId:record.publishId,title,artist,releaseDate:first(obj(album.meta).releaseDate,obj(nested.meta).releaseDate,record.releaseDate)??null,tracks:normalized};
+ return {albumId,manifestId:record.publishId,title,artist,releaseDate:first(obj(album.meta).releaseDate,obj(nested.meta).releaseDate,record.releaseDate,record.releaseDate_)??null,tracks:normalized};
 }
 export async function readAlbumBackManifest(board,{fetcher=fetch}={}){
  if(board?.mode!=='verified_projection'||board.groups?.registration?.albumId?.status!=='ready')throw Error('VERIFIED_REGISTRATION_REQUIRED');
@@ -45,7 +45,7 @@ export async function readAlbumBackManifest(board,{fetcher=fetch}={}){
  url.searchParams.set('filter[_or][0][share_id][_eq]',share);
  url.searchParams.set('filter[_or][1][shareId][_eq]',share);
  url.searchParams.set('limit','50');
- url.searchParams.set('fields','*');
+ url.searchParams.set('fields','share_id,shareId,publishId,publishedAt,albumTitle,artistName,releaseDate_,manifestUrl,tracks,status_');
  const response=await fetcher(url.href,{redirect:'error',headers:{Accept:'application/json'},signal:AbortSignal.timeout(15000)});
  if(!response.ok)throw Error('COMMERCIAL_MANIFEST_HTTP_'+response.status);
  const rows=(await response.json()).data;
@@ -54,5 +54,15 @@ export async function readAlbumBackManifest(board,{fetcher=fetch}={}){
  if(!candidates.length)throw Error('PUBLISHED_MANIFEST_MISSING');
  if(candidates.length>1&&Date.parse(candidates[0].publishedAt)===Date.parse(candidates[1].publishedAt))throw Error('AMBIGUOUS_PUBLICATION');
  const row=candidates[0];
- return projectAlbumBackManifest(board,{...row,shareId:share});
+ if(row.status_!=='live')throw Error('MANIFEST_NOT_LIVE');
+ const expected='https://smartb5ajine.onrender.com/api/manifests/'+share;
+ if(row.manifestUrl!==expected)throw Error('MANIFEST_URL_MISMATCH');
+ const linkedResponse=await fetcher(expected,{redirect:'error',headers:{Accept:'application/json'},signal:AbortSignal.timeout(15000)});
+ if(!linkedResponse.ok)throw Error('LINKED_MANIFEST_HTTP_'+linkedResponse.status);
+ const raw=await linkedResponse.json();
+ const linked=obj(raw.data??raw);
+ if(linked.shareId!==share||linked.publishId!==row.publishId)throw Error('LINKED_PUBLICATION_MISMATCH');
+ const album=obj(linked.album);
+ if(!arr(album.playlist).length)throw Error('ALBUM_PLAYLIST_MISSING');
+ return projectAlbumBackManifest(board,{...row,shareId:share,album});
 }
