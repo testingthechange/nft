@@ -1,3 +1,4 @@
+import {albumReleaseGuardRoute} from './albumReleaseGuardRoute.mjs';
 import {readAlbumReleasePolicy} from './albumReleasePolicyRead.mjs';
 import {writeAlbumArenaClosure} from './albumArenaClosureWriter.mjs';
 import {provenanceGateway} from './provenanceGateway.mjs';
@@ -107,6 +108,7 @@ createServer(async (req, res) => {
   }
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
+    if(await albumReleaseGuardRoute(req,res,path,json,readJson))return;
     if(path==='/api/skin/test/market'){
       const origin=process.env.AJINE_SKIN_TEST_ORIGIN;
       if(!origin||req.headers.origin!==origin){json(res,403,{ok:false});return;}
