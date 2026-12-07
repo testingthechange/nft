@@ -207,6 +207,28 @@ createServer(async (req, res) => {
       }
       return;
     }
+    if (path === '/api/album-release/internal/save-probe') {
+      if(req.method!=='POST'){json(res,405,{ok:false,error:'method_not_allowed'});return;}
+      const key=process.env.AJINE_ALBUM_ARENA_SCHEDULE_TOKEN||'';
+      const supplied=Buffer.from(String(req.headers.authorization||''));
+      const expected=Buffer.from('Bearer '+key);
+      if(key.length<32||supplied.length!==expected.length||!timingSafeEqual(supplied,expected)){json(res,401,{ok:false,error:'unauthorized'});return;}
+      try{
+        const packet=await readJson(req);
+        const policy=await readAlbumReleasePolicy(packet.share,{token:TOKEN});
+        if(policy.manifest_id!==packet.manifestId) {json(res,409,{ok:false,error:'manifest_mismatch'});return;}
+        const token=process.env.AJINE_THIRD_PARTY_DIRECTUS_TOKEN;
+        if(!token)throw Error('COMMERCIAL_TOKEN_REQUIRED');
+        const url=new URL('https://directus-otul.onrender.com/items/AJINE_Album_Arena_Rooms');
+        url.search=new URLSearchParams({'filter[album_id][_eq]':policy.album_id,fields:'album_id',limit:'1'}).toString();
+        const response=await fetch(url,{headers:{Authorization:'Bearer '+token,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(15000)});
+        if(!response.ok){json(res,502,{ok:false,error:'commercial_probe_failed',upstreamStatus:response.status});return;}
+        const result=await response.json();
+        if(!Array.isArray(result.data))throw Error('INVALID_COMMERCIAL_RESPONSE');
+        json(res,200,{ok:true,commercialReached:true,album_id:policy.album_id,release_type:policy.release_type,readOnly:true,activationChanged:false});
+      }catch(e){json(res,503,{ok:false,error:'save_probe_held'});}
+      return;
+    }
     if (path === '/api/album-arena/internal/closure') {
       if(req.method!=='POST'){json(res,405,{ok:false,error:'method_not_allowed'});return;}
       const key=process.env.AJINE_ALBUM_ARENA_CLOSURE_TOKEN||'';
