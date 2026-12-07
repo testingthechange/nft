@@ -1,12 +1,13 @@
+import {pushCommercialArena} from './albumArenaCommercialProjection.mjs';
 import {readAlbumReleasePolicy} from './albumReleasePolicyRead.mjs';
-export async function reconcileAlbumReleaseProfiles({nftToken=process.env.AJINE_DIRECTUS_TOKEN,commercialToken=process.env.AJINE_COMMERCIAL_ARENA_TOKEN,fetcher=fetch}={}){
+export async function reconcileAlbumReleaseProfiles({nftToken=process.env.AJINE_DIRECTUS_TOKEN,commercialToken=process.env.AJINE_COMMERCIAL_ARENA_TOKEN,fetcher=fetch,writeEnabled=process.env.AJINE_ALBUM_ARENA_OUTBOUND_WRITE_ENABLED==='true'}={}){
  if(!nftToken||!commercialToken)throw Error('SYNC_CONFIGURATION_REQUIRED');
  async function read(url,token){const r=await fetcher(url.href,{headers:{Authorization:'Bearer '+token,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('SYNC_HTTP_'+r.status);const rows=(await r.json()).data;if(!Array.isArray(rows))throw Error('SYNC_INVALID_RESPONSE');return rows;}
- const out={checked:0,confirmed:0,held:0,readOnly:true,activationChanged:false};
+ const out={checked:0,confirmed:0,held:0,readOnly:!writeEnabled,stored:0,activationChanged:false};
  const seen=new Set();
  for(let page=1;page<=100;page++){
   const url=new URL('/items/AJINE_Album_Campaigns','https://directus-on-nft.onrender.com');
-  url.search=new URLSearchParams({fields:'album_id,manifest_id,release_type',sort:'album_id',limit:'50',page:String(page)}).toString();
+  url.search=new URLSearchParams({fields:writeEnabled?'id,album_id,manifest_id,release_type,album_title,artist_name,manifest_url,source_artwork_url,initial_pool_size,current_pool_size,campaign_ceiling,schedule_hold,status':'album_id,manifest_id,release_type',sort:'album_id',limit:'50',page:String(page)}).toString();
   const rows=await read(url,nftToken);
   for(const row of rows){
    out.checked++;
@@ -19,9 +20,16 @@ export async function reconcileAlbumReleaseProfiles({nftToken=process.env.AJINE_
     const target=new URL('/items/AJINE_Album_Arena_Rooms','https://directus-otul.onrender.com');
     target.search=new URLSearchParams({'filter[album_id][_eq]':packet.album_id,fields:'album_id',limit:'1'}).toString();
     await read(target,commercialToken);
+    if(writeEnabled && policy.release_type==='arena'){
+     if(row.release_type!=='arena'||row.schedule_hold!==true||row.status!=='draft')throw Error('DRAFT_HOLD_REQUIRED');
+     const result=await pushCommercialArena(row,{token:commercialToken,fetcher});
+     if(!result.stored)throw Error('DELIVERY_NOT_CONFIRMED');
+     out.stored++;
+     console.info('ALBUM_ARENA_JSON_STORED',JSON.stringify({album_id:packet.album_id,manifest_id:packet.manifest_id,activationChanged:false}));
+    }
     out.confirmed++;
     console.info('ALBUM_RELEASE_JSON_PROBE_CONFIRMED',JSON.stringify({...packet,readOnly:true,activationChanged:false}));
-   }catch{out.held++;}
+   }catch(e){out.held++;console.warn('ALBUM_RELEASE_ROW_HELD',JSON.stringify({album_id:row.album_id,reason:/^[A-Z_0-9]+$/.test(e.message)?e.message:'SYNC_FAILED'}));}
   }
   if(rows.length<50)return out;
  }
