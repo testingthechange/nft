@@ -1,3 +1,4 @@
+import {readAlbumReleasePolicy} from './albumReleasePolicyRead.mjs';
 import {writeAlbumArenaClosure} from './albumArenaClosureWriter.mjs';
 import {provenanceGateway} from './provenanceGateway.mjs';
 import {startAlbumArenaJsonSync} from './albumArenaJsonSync.mjs';
@@ -238,6 +239,23 @@ createServer(async (req, res) => {
       }catch(error){
         console.warn('ALBUM_ARENA_PUBLIC_COPY_HELD',String(error.message).slice(0,80));
         json(res,503,{ok:false,error:'public_copy_unavailable'});
+      }
+      return;
+    }
+    if (path.startsWith('/api/album-release/policy/')) {
+      if(req.method!=='GET'){json(res,405,{ok:false,error:'method_not_allowed'});return;}
+      const supplied=Buffer.from(String(req.headers.authorization||''));
+      const key=process.env.AJINE_ALBUM_ARENA_SCHEDULE_TOKEN||'';
+      const expected=Buffer.from('Bearer '+key);
+      if(key.length<32||supplied.length!==expected.length||!timingSafeEqual(supplied,expected)){json(res,401,{ok:false,error:'unauthorized'});return;}
+      const share=path.slice('/api/album-release/policy/'.length);
+      if(!/^share_[0-9]+$/.test(share)){json(res,400,{ok:false,error:'invalid_share'});return;}
+      try{
+        const state=await readAlbumReleasePolicy(share,{token:TOKEN});
+        json(res,200,{ok:true,...state});
+      }catch(error){
+        console.warn('ALBUM_RELEASE_POLICY_HELD',String(error.message).slice(0,80));
+        json(res,503,{ok:false,error:'release_policy_unavailable'});
       }
       return;
     }
