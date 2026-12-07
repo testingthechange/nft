@@ -16,7 +16,7 @@ export async function readAlbumArenaPublicCopy(share,{sourceToken,token,fetcher=
  const albumId="ALBUM-BETA-"+share,manifestId=manifest.publishId;
  if(typeof manifestId!=="string"||!manifestId.trim())throw Error("ALBUM_MANIFEST_ID_UNVERIFIED");
  const url=new URL("/items/AJINE_Album_Campaigns",DIRECTUS);
- url.search=new URLSearchParams({"filter[album_id][_eq]":albumId,fields:"album_id,manifest_id,status,opens_at,album_release_at,release_at,schedule_hold,edition_locked,expansion_enabled,first_copy_number,last_copy_number,release_mode",limit:"2"}).toString();
+ url.search=new URLSearchParams({"filter[album_id][_eq]":albumId,fields:"album_id,manifest_id,status,opens_at,album_release_at,release_at,schedule_hold,edition_locked,expansion_enabled,first_copy_number,last_copy_number,campaign_ceiling,release_mode",limit:"2"}).toString();
  const response=await fetcher(url.href,{headers:{Authorization:"Bearer "+token,Accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(10000)});
  if(!response.ok)throw Error("ALBUM_PUBLIC_COPY_DIRECTUS_HTTP_"+response.status);
  const rows=(await response.json()).data;
