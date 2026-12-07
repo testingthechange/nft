@@ -7,5 +7,6 @@ export function publicAlbumCopyPolicy({arenaEnabled,campaign,albumId,manifestId}
  if(campaign.edition_locked!==true||campaign.expansion_enabled!==false)return hold("ARENA_RANGE_NOT_LOCKED");
  const last=campaign.last_copy_number;
  if(campaign.first_copy_number!==1||!Number.isSafeInteger(last)||last<1||!Number.isSafeInteger(last+1))return hold("ARENA_RANGE_INVALID");
- return {allowed:true,firstPublicCopy:last+1};
+ if(!Number.isSafeInteger(campaign.campaign_ceiling)||campaign.campaign_ceiling!==last)return hold("ARENA_CEILING_MISMATCH");
+ return {allowed:true,firstPublicCopy:campaign.campaign_ceiling+1};
 }
