@@ -11,6 +11,7 @@ export async function readAlbumArenaPublicCopy(share,{sourceToken,token,fetcher=
  if(!sourceToken||!token)throw Error("ALBUM_PUBLIC_COPY_TOKENS_REQUIRED");
  const manifest=await readManifest(share,{sourceToken,fetcher});
  const selected=manifest?.album_arena_enabled;
+ if(manifest?.status_!=="live"||(manifest.shareId||manifest.share_id)!==share)throw Error("ALBUM_SOURCE_MANIFEST_UNVERIFIED");
  if(typeof selected!=="boolean")throw Error("ALBUM_ARENA_SELECTION_UNVERIFIED");
  const albumId="ALBUM-BETA-"+share,manifestId=manifest.publishId;
  if(typeof manifestId!=="string"||!manifestId.trim())throw Error("ALBUM_MANIFEST_ID_UNVERIFIED");
