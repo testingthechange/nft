@@ -1,5 +1,6 @@
 import {provenanceGateway} from './provenanceGateway.mjs';
 import {startAlbumArenaJsonSync} from './albumArenaJsonSync.mjs';
+import {readAlbumArenaSchedule} from './albumArenaScheduleRead.mjs';
 import {skinMarket} from './skinMarketplaceLab.mjs';
 import { issueSkinPin, verifySkinPin, readSkinSession, revokeSkinSession } from './skinPinVerification.mjs';
 import {decodePipeline3Customer} from './pipeline3CustomerReceiver.mjs';
@@ -200,6 +201,23 @@ createServer(async (req, res) => {
       }catch(e){
        console.warn('MARKETPLACE_EMAIL_TEST_FAILED',String(e.message).slice(0,90));
        json(res,503,{ok:false,error:'marketplace_email_test_failed'});
+      }
+      return;
+    }
+    if (path.startsWith('/api/album-arena/schedule/')) {
+      if(req.method!=='GET'){json(res,405,{ok:false,error:'method_not_allowed'});return;}
+      const supplied=Buffer.from(String(req.headers.authorization||''));
+      const key=process.env.AJINE_ALBUM_ARENA_SCHEDULE_TOKEN||'';
+      const expected=Buffer.from('Bearer '+key);
+      if(key.length<32||supplied.length!==expected.length||!timingSafeEqual(supplied,expected)){json(res,401,{ok:false,error:'unauthorized'});return;}
+      const share=path.slice('/api/album-arena/schedule/'.length);
+      if(!/^share_[0-9]+$/.test(share)){json(res,400,{ok:false,error:'invalid_share'});return;}
+      try{
+        const state=await readAlbumArenaSchedule(share,{token:TOKEN});
+        json(res,200,{ok:true,...state});
+      }catch(error){
+        console.warn('ALBUM_ARENA_SCHEDULE_HELD',String(error.message).slice(0,80));
+        json(res,503,{ok:false,error:'schedule_unavailable'});
       }
       return;
     }
