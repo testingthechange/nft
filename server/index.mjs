@@ -1,3 +1,4 @@
+import {writeAlbumArenaClosure} from './albumArenaClosureWriter.mjs';
 import {provenanceGateway} from './provenanceGateway.mjs';
 import {startAlbumArenaJsonSync} from './albumArenaJsonSync.mjs';
 import {readAlbumArenaSchedule} from './albumArenaScheduleRead.mjs';
@@ -202,6 +203,24 @@ createServer(async (req, res) => {
       }catch(e){
        console.warn('MARKETPLACE_EMAIL_TEST_FAILED',String(e.message).slice(0,90));
        json(res,503,{ok:false,error:'marketplace_email_test_failed'});
+      }
+      return;
+    }
+    if (path === '/api/album-arena/internal/closure') {
+      if(req.method!=='POST'){json(res,405,{ok:false,error:'method_not_allowed'});return;}
+      const key=process.env.AJINE_ALBUM_ARENA_CLOSURE_TOKEN||'';
+      const supplied=Buffer.from(String(req.headers.authorization||''));
+      const expected=Buffer.from('Bearer '+key);
+      if(key.length<32||supplied.length!==expected.length||!timingSafeEqual(supplied,expected)){json(res,401,{ok:false,error:'unauthorized'});return;}
+      if(process.env.AJINE_ALBUM_ARENA_CLOSURE_ENABLED!=='true'){json(res,503,{ok:false,error:'closure_disabled'});return;}
+      let packet;
+      try{packet=await readJson(req);}catch(e){json(res,e.http||400,{ok:false,error:'invalid_request'});return;}
+      try{
+        const result=await writeAlbumArenaClosure(packet);
+        json(res,200,{ok:true,...result});
+      }catch{
+        console.warn('ALBUM_ARENA_CLOSURE_HELD');
+        json(res,503,{ok:false,error:'closure_held'});
       }
       return;
     }
