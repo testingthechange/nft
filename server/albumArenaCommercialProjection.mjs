@@ -19,7 +19,7 @@ export async function pushCommercialArena(row,{token,fetcher=fetch}={}) {
  const query=new URLSearchParams({"filter[album_id][_eq]":data.album_id,limit:"2"});
  const rows=await request(base+"?"+query);
  if(!Array.isArray(rows)||rows.length>1)throw Error("AMBIGUOUS_ROOM");
- if(rows.length)await request(base+"/"+encodeURIComponent(rows[0].id),"PATCH",data);
+ if(rows.length){if(Object.keys(data).some(k=>rows[0][k]!==data[k]))await request(base+"/"+encodeURIComponent(rows[0].id),"PATCH",data);}
  else await request(base,"POST",data);
  const verified=await request(base+"?"+query);
  if(!Array.isArray(verified)||verified.length!==1||Object.keys(data).some(k=>verified[0][k]!==data[k]))throw Error("ROOM_READBACK_FAILED");
