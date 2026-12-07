@@ -10,4 +10,4 @@ test("locked Arena uses last copy plus one, not adjustable ceiling",async()=>{co
 test("Arena holds prior to public launch",async()=>{const state=await read({time:now-1});assert.deepEqual([state.allowed,state.firstPublicCopy,state.reason],[false,null,"PUBLIC_RELEASE_NOT_DUE"]);});
 test("absent, unlocked, conflicting, or ambiguous campaign fails closed",async()=>{for(const rows of [[],[{...campaign,edition_locked:false}],[{...campaign,expansion_enabled:true}],[{...campaign,manifest_id:"wrong"}],[campaign,campaign]]){if(rows.length===2)await assert.rejects(read({rows}),/CAMPAIGN_UNVERIFIED/);else assert.equal((await read({rows})).allowed,false);}});
 test("non-Arena manifest cannot silently override an existing campaign",async()=>{assert.equal((await read({enabled:false})).allowed,false);});
-test("unverified manifest selection is rejected",async()=>{await assert.rejects(read({enabled:undefined}),/SELECTION_UNVERIFIED/);});
+test("unverified manifest selection is rejected",async()=>{await assert.rejects(read({enabled:null}),/SELECTION_UNVERIFIED/);});
