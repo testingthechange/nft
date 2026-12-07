@@ -4,7 +4,7 @@ export async function syncEligibleAlbumArenaDrafts({sourceToken=process.env.AJIN
  if(!sourceToken||!nftToken)throw Error("ARENA_SYNC_TOKENS_REQUIRED");
  const url=new URL("/items/player_manifests",SOURCE);
  url.searchParams.set("filter[status_][_eq]","live");
- url.searchParams.set("filter[album_arena_enabled][_eq]","true");
+ 
  url.searchParams.set("fields","share_id,shareId,publishId,publishedAt,status_,album_arena_enabled");
  url.searchParams.set("limit","100");
  const response=await fetcher(url.href,{headers:{Authorization:"Bearer "+sourceToken,Accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(15000)});
@@ -14,10 +14,10 @@ export async function syncEligibleAlbumArenaDrafts({sourceToken=process.env.AJIN
  const seen=new Set(),out={scanned:rows.length,created:0,existing:0,held:0};
  for(const row of rows){
    const share=row.shareId||row.share_id;
-   if(row.album_arena_enabled!==true||row.status_!=="live"||!/^share_[0-9]+$/.test(share||"")||typeof row.publishId!=="string"||seen.has(share)){out.held++;continue;}
+   if(row.status_!=="live"||!/^share_[0-9]+$/.test(share||"")||typeof row.publishId!=="string"||seen.has(share)){out.held++;continue;}
    seen.add(share);
    try{
-     const result=await writeDraft({share,arenaEnabled:true,manifestId:row.publishId},{token:nftToken,fetcher});
+     const result=await writeDraft({share,arenaEnabled:row.album_arena_enabled===true,releaseProfile:true,manifestId:row.publishId},{token:nftToken,fetcher});
      if(!result.created&&result.manifestMatches===false){out.held++;continue;}
      out[result.created?"created":"existing"]++;
    }catch(error){out.held++;console.warn("AJINE_ALBUM_ARENA_DRAFT_HELD",String(error.message).slice(0,80));}
