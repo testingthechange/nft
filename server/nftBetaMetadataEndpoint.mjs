@@ -3,6 +3,7 @@
 import {readCommercialPreprintRegistration} from './nftCommercialPreprintEvidence.mjs';
 const PUBLISHED='https://smartb5ajine.onrender.com/api/manifests/';
 const SHARE_ID='share_475784';
+const allowedShares=new Set([SHARE_ID,'share_736487']);
 function object(v){
  if(v&&typeof v==='object'&&!Array.isArray(v))return v;
  if(typeof v==='string'){try{const x=JSON.parse(v);if(x&&typeof x==='object'&&!Array.isArray(x))return x;}catch{}}
@@ -18,15 +19,16 @@ function validCover(raw){
    throw Error('BETA_MANIFEST_COVER_URL_INVALID');
  return u.href;
 }
-export async function readVerifiedBlockRadiusManifest({fetcher=fetch,env=process.env}={}){
- const response=await fetcher(PUBLISHED+encodeURIComponent(SHARE_ID),{
+export async function readVerifiedBlockRadiusManifest({fetcher=fetch,env=process.env,shareId=SHARE_ID}={}){
+ if(!allowedShares.has(shareId))throw Error('BETA_REGISTRATION_NOT_VERIFIED');
+ const response=await fetcher(PUBLISHED+encodeURIComponent(shareId),{
   method:'GET',redirect:'error',headers:{Accept:'application/json'},
   signal:AbortSignal.timeout(15000)
  });
  if(!response.ok)throw Error('BETA_PUBLISHED_MANIFEST_HTTP_'+response.status);
  const payload=await response.json();
  const record=object(payload?.data?.shareId?payload.data:payload);
- if(record.shareId!==SHARE_ID||!tracks(record.tracks).length||!record.publishId||!record.publishedAt)
+ if(record.shareId!==shareId||!tracks(record.tracks).length||!record.publishId||!record.publishedAt)
    throw Error('BETA_PUBLISHED_MANIFEST_NOT_FOUND');
  const album=object(record.album);
  const nested=object(object(record.manifest_json||record.manifestJson||record.manifest).album);
@@ -39,16 +41,16 @@ export async function readVerifiedBlockRadiusManifest({fetcher=fetch,env=process
  if(!artist)throw Error('BETA_MANIFEST_ARTIST_MISSING');
  const cover=[album.coverUrl,nested.coverUrl,record.coverUrl,record.cover_url,object(album.cover).previewUrl,object(nested.cover).previewUrl]
    .find(x=>typeof x==='string'&&x.trim());
- return Object.freeze({albumTitle:name.trim(),artist:artist.trim(),coverUrl:validCover(cover),shareId:SHARE_ID,
+ return Object.freeze({albumTitle:name.trim(),artist:artist.trim(),coverUrl:validCover(cover),shareId,
     manifestId:String(record.id??''),publishedAt:String(record.publishedAt??'')});
 }
 export async function buildFirstBetaMetadata({env=process.env,fetcher=fetch,registrationId='6',readRegistration=readCommercialPreprintRegistration}={}){
  const e=await readRegistration(registrationId);
  if(e?.registrationId!==registrationId||e.verified!==true||e.registrationVerified!==true||
     e.paymentRecordMatched!==true||e.ownershipVerified!==true||
-    e.albumId!=='ALBUM-BETA-'+SHARE_ID||!/^COPY-BETA-[1-9][0-9]*$/.test(e.copyNumber??''))
+    !allowedShares.has(String(e.albumId??'').replace(/^ALBUM-BETA-/,'') )||!String(e.albumId??'').startsWith('ALBUM-BETA-')||!/^COPY-BETA-[1-9][0-9]*$/.test(e.copyNumber??''))
    throw Error('BETA_REGISTRATION_NOT_VERIFIED');
- const manifest=await readVerifiedBlockRadiusManifest({fetcher,env});
+ const manifest=await readVerifiedBlockRadiusManifest({fetcher,env,shareId:e.albumId.slice('ALBUM-BETA-'.length)});
  return Object.freeze({
    name:manifest.albumTitle+' — Beta Album Copy',
    description:'AJINE Polygon Amoy testnet album copy. Development prototype; not a production NFT.',
