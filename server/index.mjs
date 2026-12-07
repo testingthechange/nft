@@ -217,7 +217,7 @@ createServer(async (req, res) => {
         const packet=await readJson(req);
         const policy=await readAlbumReleasePolicy(packet.share,{token:TOKEN});
         if(policy.manifest_id!==packet.manifestId) {json(res,409,{ok:false,error:'manifest_mismatch'});return;}
-        const token=process.env.AJINE_THIRD_PARTY_DIRECTUS_TOKEN;
+        const token=process.env.AJINE_COMMERCIAL_ARENA_TOKEN;
         if(!token)throw Error('COMMERCIAL_TOKEN_REQUIRED');
         const url=new URL('https://directus-otul.onrender.com/items/AJINE_Album_Arena_Rooms');
         url.search=new URLSearchParams({'filter[album_id][_eq]':policy.album_id,fields:'album_id',limit:'1'}).toString();
