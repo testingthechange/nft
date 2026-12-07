@@ -2,7 +2,7 @@ import {readAlbumArenaManifest,projectAlbumArenaManifest} from "./albumArenaMani
 const base="https://directus-on-nft.onrender.com";
 export async function createAlbumArenaDraft({share,arenaEnabled,manifestId},{token,fetcher=fetch}={}){
  if(arenaEnabled!==true||typeof manifestId!=="string"||!manifestId.trim()||!token)throw Error("INTAKE_NOT_AUTHORIZED");
- const row=await readAlbumArenaManifest(share,{fetcher});
+ const row=await readAlbumArenaManifest(share,{fetcher,sourceToken:process.env.AJINE_THIRD_PARTY_DIRECTUS_TOKEN});
  const draft=projectAlbumArenaManifest(row,{arenaEnabled});
  if(draft.manifest_id!==manifestId)throw Error("MANIFEST_CHANGED");
  const headers={Authorization:"Bearer "+token,"Content-Type":"application/json"};
