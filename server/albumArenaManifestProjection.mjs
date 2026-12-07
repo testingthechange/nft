@@ -1,13 +1,13 @@
 // JSON projection only; no network writes or publication.
-export function projectAlbumArenaManifest(row,{arenaEnabled=false}={}){
- if(arenaEnabled!==true||row?.album_arena_enabled!==true)throw Error("ARENA_NOT_SELECTED");
+export function projectAlbumArenaManifest(row,{arenaEnabled=false,releaseProfile=false}={}){
+ if(!releaseProfile&&(arenaEnabled!==true||row?.album_arena_enabled!==true))throw Error("ARENA_NOT_SELECTED");
  const share=row?.shareId||row?.share_id;
  if(!/^share_[0-9]+$/.test(share||"")||row.status_!=="live"||!Number.isFinite(Date.parse(row.publishedAt)))throw Error("INVALID_MANIFEST");
  if(row.shareId&&row.share_id&&row.shareId!==row.share_id)throw Error("SHARE_MISMATCH");
  const url="https://smartb5ajine.onrender.com/api/manifests/"+share;
  if(row.manifestUrl!==url)throw Error("MANIFEST_URL_MISMATCH");
  for(const key of ["publishId","albumTitle","artistName"])if(typeof row[key]!=="string"||!row[key].trim())throw Error("MISSING_"+key);
- return {album_id:"ALBUM-BETA-"+share,manifest_id:row.publishId,manifest_url:url,album_title:row.albumTitle,artist_name:row.artistName,campaign_name:row.albumTitle,status:"draft",initial_pool_size:500,current_pool_size:500,campaign_ceiling:500,expansion_increment:500,expansion_enabled:false,edition_locked:false,release_mode:"manual"};
+ return {...(releaseProfile?{release_type:"pending",schedule_hold:true}:{}),album_id:"ALBUM-BETA-"+share,manifest_id:row.publishId,manifest_url:url,album_title:row.albumTitle,artist_name:row.artistName,campaign_name:row.albumTitle,status:"draft",initial_pool_size:500,current_pool_size:500,campaign_ceiling:500,expansion_increment:500,expansion_enabled:false,edition_locked:false,release_mode:"manual"};
 }
 export async function readAlbumArenaManifest(share,{fetcher=fetch,sourceToken}={}){
  if(!/^share_[0-9]+$/.test(share||""))throw Error("INVALID_SHARE");
