@@ -2,7 +2,7 @@
 export function projectAlbumArenaManifest(row,{arenaEnabled=false,releaseProfile=false}={}){
  if(!releaseProfile&&(arenaEnabled!==true||row?.album_arena_enabled!==true))throw Error("ARENA_NOT_SELECTED");
  const share=row?.shareId||row?.share_id;
- if(!/^share_[0-9]+$/.test(share||"")||row.status_!=="live"||!Number.isFinite(Date.parse(row.publishedAt)))throw Error("INVALID_MANIFEST");
+ if(!/^share_[0-9]+$/.test(share||"")||!(releaseProfile?["holding","live"].includes(row.status_):row.status_==="live")||!Number.isFinite(Date.parse(row.publishedAt)))throw Error("INVALID_MANIFEST");
  if(row.shareId&&row.share_id&&row.shareId!==row.share_id)throw Error("SHARE_MISMATCH");
  const url="https://smartb5ajine.onrender.com/api/manifests/"+share;
  if(row.manifestUrl!==url)throw Error("MANIFEST_URL_MISMATCH");
