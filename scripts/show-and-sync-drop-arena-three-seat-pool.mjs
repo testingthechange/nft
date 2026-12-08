@@ -8,7 +8,9 @@ const apply=process.argv.includes('--apply');
 if(process.argv.slice(2).some(arg=>arg!=='--apply'))throw Error('INVALID_ARGUMENT');
 if(apply&&process.env.AJINE_CONFIRM_THREE_SEAT_POOL!=='YES')throw Error('CONFIRMATION_REQUIRED');
 const nftToken=process.env.AJINE_DIRECTUS_TOKEN;
-const commercialToken=process.env.AJINE_COMMERCIAL_DIRECTUS_ADMIN_TOKEN;
+// Existing Arena write token can replace a separate Commercial administrator token.
+// Its Directus policy must still permit reading and updating this one room.
+const commercialToken=process.env.AJINE_COMMERCIAL_DIRECTUS_ADMIN_TOKEN||process.env.AJINE_COMMERCIAL_ARENA_TOKEN;
 if(!nftToken||!commercialToken)throw Error('DIRECTUS_ADMIN_TOKENS_REQUIRED');
 async function request(origin,token,path,method='GET',payload){
  const res=await fetch(origin+path,{method,headers:{Authorization:'Bearer '+token,Accept:'application/json','Content-Type':'application/json'},redirect:'error',signal:AbortSignal.timeout(18000),...(payload?{body:JSON.stringify(payload)}:{})});
