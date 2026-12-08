@@ -20,6 +20,14 @@ export async function createAlbumArenaDraft({share,arenaEnabled,manifestId,relea
  if(existing){
    const result={created:false,id:existing.id,manifestMatches:existing.manifest_id===manifestId};
    if(existing.status!=="draft"||existing.edition_locked!==false||existing.opens_at!=null||existing.release_at!=null||existing.artist_name!==draft.artist_name)return result;
+   if(releaseProfile && row.status_==="holding" && existing.manifest_id!==manifestId){
+     if(existing.release_type_locked!==false || existing.schedule_hold!==true) return result;
+     // Conditional update is enforced by database trigger; checkout guards also reject identity changes.
+     await request(path+"/"+encodeURIComponent(existing.id),"PATCH",{manifest_id:draft.manifest_id,manifest_url:draft.manifest_url,album_title:draft.album_title,release_type:"pending",schedule_hold:true});
+     const verified=await lookup();
+     if(verified?.manifest_id!==manifestId||verified?.release_type!=="pending")throw Error("PUBLICATION_RESET_READBACK_FAILED");
+     return {...result,manifestMatches:true,reset:true};
+   }
    const keys=["manifest_id","manifest_url","album_title"];
    if(keys.some(k=>existing[k]!=null&&existing[k]!==draft[k]))return {...result,manifestMatches:false};
    const patch=Object.fromEntries(keys.filter(k=>existing[k]===null).map(k=>[k,draft[k]]));
