@@ -3,6 +3,7 @@ import {readAlbumReleasePolicy} from './albumReleasePolicyRead.mjs';
 import {writeAlbumArenaClosure} from './albumArenaClosureWriter.mjs';
 import {provenanceGateway} from './provenanceGateway.mjs';
 import {startAlbumReleaseOutboundSync} from './albumReleaseOutboundSync.mjs';
+import {startCommercialReleaseModeMirror} from './commercialReleaseModeMirror.mjs';
 import {startAlbumArenaJsonSync} from './albumArenaJsonSync.mjs';
 import {readAlbumArenaSchedule} from './albumArenaScheduleRead.mjs';
 import {readAlbumArenaPublicCopy} from './albumArenaPublicCopyRead.mjs';
@@ -1209,6 +1210,7 @@ createServer(async (req, res) => {
   startArenaScheduledManufacturing();
   startAlbumArenaJsonSync();
   startAlbumReleaseOutboundSync();
+  startCommercialReleaseModeMirror();
   import('./albumBackAutomation.mjs').then(m=>m.startAlbumBackAutomation()).catch(()=>console.error('AJINE_ALBUM_BACK_START_HELD'));
   // Explicit operator-triggered recovery; no HTTP exposure or burn execution.
   if(process.env.AJINE_JINGLE_REGISTRATION_RESERVATION_ID){
