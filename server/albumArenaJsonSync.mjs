@@ -3,7 +3,7 @@ const SOURCE="https://directus-otul.onrender.com";
 export async function syncEligibleAlbumArenaDrafts({sourceToken=process.env.AJINE_THIRD_PARTY_DIRECTUS_TOKEN,nftToken=process.env.AJINE_DIRECTUS_TOKEN,fetcher=fetch,writeDraft=createAlbumArenaDraft}={}){
  if(!sourceToken||!nftToken)throw Error("ARENA_SYNC_TOKENS_REQUIRED");
  const url=new URL("/items/player_manifests",SOURCE);
- url.searchParams.set("filter[status_][_eq]","live");
+ url.searchParams.set("filter[status_][_in]","holding,live");
  
  url.searchParams.set("fields","share_id,shareId,publishId,publishedAt,status_,album_arena_enabled");
  url.searchParams.set("limit","100");
@@ -14,7 +14,7 @@ export async function syncEligibleAlbumArenaDrafts({sourceToken=process.env.AJIN
  const seen=new Set(),out={scanned:rows.length,created:0,existing:0,held:0};
  for(const row of rows){
    const share=row.shareId||row.share_id;
-   if(row.status_!=="live"||!/^share_[0-9]+$/.test(share||"")||typeof row.publishId!=="string"||seen.has(share)){out.held++;continue;}
+   if(!["holding","live"].includes(row.status_)||!/^share_[0-9]+$/.test(share||"")||typeof row.publishId!=="string"||seen.has(share)){out.held++;continue;}
    seen.add(share);
    try{
      const result=await writeDraft({share,arenaEnabled:row.album_arena_enabled===true,releaseProfile:true,manifestId:row.publishId},{token:nftToken,fetcher});
