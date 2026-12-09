@@ -13,6 +13,7 @@ import {decodePipeline3Customer} from './pipeline3CustomerReceiver.mjs';
 import {marketplaceEmailReadiness,sendMarketplaceEmail,buildMarketplaceTestEmail} from "./marketplaceResend.mjs";
 import {readDropIntake} from "./arenaDropIntake.mjs";
 import {readArenaOwnedCards} from "./arenaOwnedCards.mjs";
+import {startAlbumArenaMintWorker} from './albumArenaMintWorker.mjs';
 import {startArenaScheduledManufacturing} from "./arenaScheduledManufacturing.mjs";
 import {syncCampaign} from './arenaCampaignSync.mjs';
 import { readArenaCampaign } from './arenaCampaignRead.mjs';
@@ -1208,6 +1209,7 @@ createServer(async (req, res) => {
 }).listen(PORT, '0.0.0.0', () => {
   console.log('AJINE NFT API listening on port ' + PORT);
   startArenaScheduledManufacturing();
+  startAlbumArenaMintWorker();
   startAlbumArenaJsonSync();
   startAlbumReleaseOutboundSync();
   startCommercialReleaseModeMirror();
