@@ -3,7 +3,7 @@
 import {readCommercialPreprintRegistration} from './nftCommercialPreprintEvidence.mjs';
 const PUBLISHED='https://smartb5ajine.onrender.com/api/manifests/';
 const SHARE_ID='share_475784';
-const allowedShares=new Set([SHARE_ID,'share_736487']);
+const allowedShares=new Set([SHARE_ID,'share_736487','share_778187']);
 function object(v){
  if(v&&typeof v==='object'&&!Array.isArray(v))return v;
  if(typeof v==='string'){try{const x=JSON.parse(v);if(x&&typeof x==='object'&&!Array.isArray(x))return x;}catch{}}
