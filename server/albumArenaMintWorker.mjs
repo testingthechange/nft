@@ -1,0 +1,34 @@
+import pg from 'pg';
+import {executeArenaMint} from './albumArenaMintExecution.mjs';
+export function startAlbumArenaMintWorker(env=process.env){
+ if(env.AJINE_ALBUM_ARENA_MINT_ENABLED!=='true'||env.AJINE_ALBUM_ARENA_MINT_SHARE!=='share_778187'||env.AJINE_BETA_MINT_ENDPOINT_ENABLED!=='true'||env.AJINE_AMOY_MINT_ENABLED!=='true'||env.AJINE_BETA_MINT_DELIVERY_READY!=='true'||!env.AJINE_COMMERCIAL_READONLY_DATABASE_URL||!env.AJINE_CAMPAIGN_DATABASE_URL)return;
+ let busy=false;
+ async function tick(){
+ if(busy)return;
+ busy=true;
+ let db,source;
+ try{
+ db=new pg.Client({connectionString:env.AJINE_CAMPAIGN_DATABASE_URL,connectionTimeoutMillis:5000,statement_timeout:15000});
+ await db.connect();
+ if((await db.query('SELECT current_database() AS name')).rows[0]?.name!=='ajine_nft_postgres')throw Error('NFT_DB_MISMATCH');
+ if(!(await db.query('SELECT pg_try_advisory_lock(183725,330) AS acquired')).rows[0]?.acquired)return;
+ source=new pg.Client({connectionString:env.AJINE_COMMERCIAL_READONLY_DATABASE_URL,connectionTimeoutMillis:5000,statement_timeout:15000});
+ await source.connect();
+ await source.query('BEGIN READ ONLY');
+ if((await source.query('SELECT current_database() AS name')).rows[0]?.name!=='directus_h9v5')throw Error('COMMERCIAL_DB_MISMATCH');
+ const {rows}=await source.query("SELECT id::text AS id FROM public.ajine_sandbox_registrations WHERE share_id=$1 AND arena_slot_number>0 AND arena_gathering_inspected_at IS NOT NULL ORDER BY id LIMIT 3",[env.AJINE_ALBUM_ARENA_MINT_SHARE]);
+ await source.query('ROLLBACK');
+ for(const row of rows){
+ const existing=await db.query('SELECT status FROM ajine_private.album_arena_mint_attempts WHERE registration_id=$1',[row.id]);
+ if(existing.rows.length)continue;
+ const result=await executeArenaMint(db,{registrationId:row.id,env});
+ console.info('ALBUM_ARENA_MINT',JSON.stringify({registrationId:row.id,status:result.status}));
+ break;
+ }
+ }catch{console.warn('ALBUM_ARENA_MINT_WORKER_HELD');}
+ finally{if(source)await source.end().catch(()=>{});if(db)await db.end().catch(()=>{});busy=false;}
+ }
+ void tick();
+ const timer=setInterval(()=>void tick(),15000);timer.unref();
+ return ()=>clearInterval(timer);
+}
