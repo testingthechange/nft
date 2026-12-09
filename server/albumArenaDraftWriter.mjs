@@ -17,8 +17,18 @@ export async function createAlbumArenaDraft({share,arenaEnabled,manifestId,relea
  const query=new URLSearchParams({"filter[album_id][_eq]":draft.album_id,limit:"2"});
  async function lookup(){const rows=await request(path+"?"+query);if(!Array.isArray(rows)||rows.length>1)throw Error("AMBIGUOUS_CAMPAIGN");return rows[0];}
  const existing=await lookup();
+ const latest={latest_manifest_id:draft.manifest_id,latest_manifest_url:draft.manifest_url,latest_published_at:new Date(row.publishedAt).toISOString(),latest_publication_status:row.status_,latest_album_title:draft.album_title};
  if(existing){
    const result={created:false,id:existing.id,manifestMatches:existing.manifest_id===manifestId};
+   if(releaseProfile){
+     const previous=Date.parse(existing.latest_published_at);
+     if(!Number.isFinite(previous)||Date.parse(latest.latest_published_at)>previous||(Date.parse(latest.latest_published_at)===previous&&existing.latest_manifest_id===manifestId&&existing.latest_publication_status!==row.status_)){
+       await request(path+"/"+encodeURIComponent(existing.id),"PATCH",latest);
+       const verified=await lookup();
+       if(verified?.latest_manifest_id!==manifestId||Date.parse(verified?.latest_published_at)!==Date.parse(latest.latest_published_at)||verified?.latest_publication_status!==row.status_)throw Error("LATEST_PUBLICATION_READBACK_FAILED");
+       result.publicationUpdated=true;
+     }
+   }
    if(existing.status!=="draft"||existing.edition_locked!==false||existing.opens_at!=null||existing.release_at!=null||existing.artist_name!==draft.artist_name)return result;
    if(releaseProfile && row.status_==="holding" && existing.manifest_id!==manifestId){
      if(existing.release_type_locked!==false || existing.schedule_hold!==true) return result;
@@ -42,6 +52,6 @@ export async function createAlbumArenaDraft({share,arenaEnabled,manifestId,relea
    if(!verified||verified.id!==existing.id||keys.some(k=>verified[k]!==draft[k]))throw Error("LEGACY_BACKFILL_READBACK_FAILED");
    return {...result,manifestMatches:true,backfilled:true};
  }
- try{const saved=await request(path,"POST",draft);return {created:true,id:saved.id};}
+ try{const saved=await request(path,"POST",releaseProfile?{...draft,...latest}:draft);return {created:true,id:saved.id};}
  catch(error){const saved=await lookup();if(saved)return {created:false,id:saved.id,manifestMatches:saved.manifest_id===manifestId};throw error;}
 }
