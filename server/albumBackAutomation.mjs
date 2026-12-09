@@ -43,7 +43,30 @@ async function pendingIds(env,after){
  try{
  await c.connect();await c.query('BEGIN READ ONLY');
  if((await c.query('SELECT current_database() AS name')).rows[0]?.name!=='directus_h9v5')throw Error('DATABASE_IDENTITY_MISMATCH');
- const r=await c.query("SELECT r.id::text AS id FROM public.ajine_sandbox_registrations r WHERE r.share_id=$1 AND r.id >= $2 AND r.id > $3 AND NOT EXISTS (SELECT 1 FROM public.ajine_album_back_projection p WHERE p.registration_id=r.id::text) ORDER BY r.id LIMIT 10",['share_475784',env.AJINE_ALBUM_BACK_MIN_REGISTRATION_ID,after]);
+ const r=await c.query("SELECT r.id::text AS id FROM public.ajine_sandbox_registrations r WHERE r.share_id ~ '^share_[0-9]+ AND NOT EXISTS (SELECT 1 FROM public.ajine_album_back_projection p WHERE p.registration_id=r.id::text) ORDER BY r.id LIMIT 10",[env.AJINE_ALBUM_BACK_MIN_REGISTRATION_ID,after]);
+ await c.query('ROLLBACK');return r.rows.map(x=>x.id);
+ }finally{await c.end().catch(()=>{});}
+}
+export function startAlbumBackAutomation(env=process.env){
+ if(env.AJINE_ALBUM_BACK_AUTOMATION_ENABLED!=='true')return;
+ if(!/^[1-9][0-9]*$/.test(env.AJINE_ALBUM_BACK_MIN_REGISTRATION_ID??'')||!env.AJINE_COMMERCIAL_READONLY_DATABASE_URL||env.AJINE_DIRECTUS_PREPRINT_READ_ENABLED!=='true'||!env.AJINE_DIRECTUS_ADMIN_TOKEN||(env.AJINE_ALBUM_BACK_RETURN_TOKEN??'').length<32){console.error('AJINE_ALBUM_BACK_AUTOMATION_CONFIG_HELD');return;}
+ let running=false,after='0';
+ const tick=async()=>{
+ if(running)return;running=true;
+ try{
+ const ids=await pendingIds(env,after);
+ for(const id of ids){
+ after=id;
+ try{await queueAlbumBackRegistration(id,{env});console.info('AJINE_ALBUM_BACK_DELIVERED',JSON.stringify({registrationId:id}));}
+ catch(e){console.warn('AJINE_ALBUM_BACK_HELD',JSON.stringify({registrationId:id,code:/^[A-Z_0-9]{1,80}$/.test(e.message??'')?e.message:'UNCLASSIFIED'}));}
+ }
+ if(ids.length<10)after='0';
+ }catch(e){console.error('AJINE_ALBUM_BACK_SWEEP_HELD',/^[A-Z_0-9]{1,80}$/.test(e.message??'')?e.message:'UNCLASSIFIED');}
+ finally{running=false;}
+ };
+ void tick();setInterval(tick,300000).unref();
+}
+ AND (r.arena_slot_number=0 OR (r.arena_slot_number>0 AND r.arena_gathering_inspected_at IS NOT NULL)) AND r.id >= $1 AND r.id > $2 AND NOT EXISTS (SELECT 1 FROM public.ajine_album_back_projection p WHERE p.registration_id=r.id::text) ORDER BY r.id LIMIT 10",['share_475784',env.AJINE_ALBUM_BACK_MIN_REGISTRATION_ID,after]);
  await c.query('ROLLBACK');return r.rows.map(x=>x.id);
  }finally{await c.end().catch(()=>{});}
 }
