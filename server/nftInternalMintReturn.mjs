@@ -1,3 +1,4 @@
+import {mysteryPreviewRequired,prepareMysteryPreviewMetadata} from './mysteryPreviewMetadata.mjs';
 // Internal orchestration only. No public route or automatic execution.
 import {buildNftGatheringBoard} from './nftGatheringBoard.mjs';
 import {assemblePipeline1OwnershipReturn} from './pipeline1ConsolidatedReturn.mjs';
@@ -19,7 +20,8 @@ export async function prepareInternalMintReturn({verifiedRegistration,purchase,o
     commercial.verified!==true)
    throw Error('PREPRINT_COMMERCIAL_REGISTRATION_MISMATCH');
  // Read and verify operator-allowlisted HTTPS or immutable IPFS metadata independently.
- const metadata=await readVerifiedBetaMetadata({metadataUri,identity:{
+ const expectedMystery=mysteryPreviewRequired(commercial.registrationId)?await prepareMysteryPreviewMetadata(commercial):null;
+ const metadata=await readVerifiedBetaMetadata({metadataUri,expectedMystery,identity:{
    registrationId:commercial.registrationId,albumId:commercial.albumId,
    copyNumber:commercial.copyNumber
  }});

@@ -1,3 +1,4 @@
+import {mysteryPreviewRequired,prepareMysteryPreviewMetadata} from './mysteryPreviewMetadata.mjs';
 // Read-only NFT metadata based on the CURRENT published Directus manifest.
 // No operator-provided artwork copy and no metadata mutation.
 import {readCommercialPreprintRegistration} from './nftCommercialPreprintEvidence.mjs';
@@ -51,7 +52,9 @@ export async function buildFirstBetaMetadata({env=process.env,fetcher=fetch,regi
     !allowedShares.has(String(e.albumId??'').replace(/^ALBUM-BETA-/,'') )||!String(e.albumId??'').startsWith('ALBUM-BETA-')||!/^COPY-BETA-[1-9][0-9]*$/.test(e.copyNumber??''))
    throw Error('BETA_REGISTRATION_NOT_VERIFIED');
  const manifest=await readVerifiedBlockRadiusManifest({fetcher,env,shareId:e.albumId.slice('ALBUM-BETA-'.length)});
+ const mysteryCard=mysteryPreviewRequired(registrationId,env)?await prepareMysteryPreviewMetadata(e):null;
  return Object.freeze({
+   ...(mysteryCard?{mysteryCard}:{}),
    name:manifest.albumTitle+' — Beta Album Copy',
    description:'AJINE Polygon Amoy testnet album copy. Development prototype; not a production NFT.',
    image:manifest.coverUrl,

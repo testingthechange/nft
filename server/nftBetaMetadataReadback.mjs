@@ -2,7 +2,7 @@
 // This function does NOT pin or invent IPFS content, authorize payment, or mint.
 import {resolveBetaMetadataUrl} from './nftBetaMetadataUri.mjs';
 const fields=['registrationId','albumId','copyNumber'];
-export async function readVerifiedBetaMetadata({metadataUri,identity,fetcher=fetch,gateway='https://ipfs.io'}={}){
+export async function readVerifiedBetaMetadata({metadataUri,identity,expectedMystery=null,fetcher=fetch,gateway='https://ipfs.io'}={}){
  if(!identity||fields.some(k=>typeof identity[k]!=='string'||!identity[k].trim()))
    throw Error('METADATA_IDENTITY_REQUIRED');
  const resolved=resolveBetaMetadataUrl(metadataUri,{gateway});
@@ -22,6 +22,10 @@ export async function readVerifiedBetaMetadata({metadataUri,identity,fetcher=fet
  if(typeof metadata.name!=='string'||!metadata.name.trim()||
     typeof metadata.description!=='string'||!metadata.description.trim())
    throw Error('METADATA_REQUIRED_FIELDS_MISSING');
+ if(expectedMystery){
+   const m=metadata.mysteryCard;
+   if(!m||Object.keys(m).length!==Object.keys(expectedMystery).length||Object.keys(expectedMystery).some(k=>m[k]!==expectedMystery[k]))throw Error('MYSTERY_METADATA_MISMATCH');
+ }
  // No buyer ID, email, Stripe transaction or wallet secret may be pinned.
  if(['ownerId','registeredOwnerId','email','userEmail','paymentTransactionId','privateKey','stripeSessionId']
    .some(k=>Object.hasOwn(metadata,k)))throw Error('METADATA_PRIVATE_FIELD_FORBIDDEN');
