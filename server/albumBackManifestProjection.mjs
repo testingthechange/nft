@@ -1,4 +1,3 @@
-import pg from 'pg';
 // Read-only artwork adapter. No duplicate registration, manifest storage or execution.
 const obj=v=>{if(typeof v==='string'){try{v=JSON.parse(v)}catch{return {}}}return v&&typeof v==='object'&&!Array.isArray(v)?v:{}};
 const arr=v=>{if(typeof v==='string'){try{v=JSON.parse(v)}catch{return []}}return Array.isArray(v)?v:[]};
@@ -38,29 +37,33 @@ export function projectAlbumBackManifest(board,payload){
  });
  return {albumId,manifestId:record.publishId,title,artist,releaseDate:first(obj(album.meta).releaseDate,obj(nested.meta).releaseDate,record.releaseDate,record.releaseDate_)??null,tracks:normalized};
 }
-// A held publication is eligible only for its exact, completed paid Arena assignment.
-export async function verifyArenaArtworkPublication(board,manifestId,{env=process.env}={}){
- const id=board.identity?.registrationId;
- const albumId=board.identity?.albumId;
- const copy=/^COPY-BETA-([1-9][0-9]*)$/.exec(board.identity?.copyNumber??'')?.[1];
- if(!/^[1-9][0-9]*$/.test(id??'')||!copy||!env.AJINE_COMMERCIAL_READONLY_DATABASE_URL)return false;
- const db=new pg.Client({connectionString:env.AJINE_COMMERCIAL_READONLY_DATABASE_URL,connectionTimeoutMillis:5000,statement_timeout:7000});
- try{
-  await db.connect();await db.query('BEGIN READ ONLY');
-  if((await db.query('SELECT current_database() AS name')).rows[0]?.name!=='directus_h9v5')throw Error('DATABASE_IDENTITY_MISMATCH');
-  const {rows}=await db.query(`SELECT r.id FROM public.ajine_sandbox_registrations r
- JOIN public.ajine_album_arena_ledger l ON l.album_id='ALBUM-BETA-'||r.share_id
- JOIN public.ajine_album_arena_drop_allocations d ON d.album_id=l.album_id AND d.manifest_id=l.manifest_id
- JOIN public.ajine_album_arena_orders o ON o.album_id=l.album_id AND o.stripe_session_id=r.stripe_session_id AND o.customer_id=r.clerk_user_id
- JOIN public.ajine_album_arena_slots s ON s.order_id=o.order_id AND s.album_id=o.album_id AND s.customer_id=o.customer_id AND s.slot_number=r.arena_slot_number
- CROSS JOIN LATERAL jsonb_array_elements(d.assignments) a
- WHERE r.id=$1 AND l.album_id=$2 AND l.manifest_id=$3 AND r.copy_number=$4
- AND r.arena_slot_number>0 AND r.arena_gathering_inspected_at IS NOT NULL AND l.reservations_frozen_at IS NOT NULL AND d.gathering_inspected_at IS NOT NULL
- AND o.status='paid' AND s.active AND a->>'paid'='true' AND a->>'orderId'=o.order_id::text AND a->>'slotNumber'=s.slot_number::text AND a->>'copyNumber'=r.copy_number::text`,[id,albumId,manifestId,copy]);
-  await db.query('ROLLBACK');return rows.length===1;
- }finally{await db.end().catch(()=>{});}
+// NFT publication reference is authoritative when present; legacy Standard albums retain their existing reader.
+export async function readAlbumBackManifest(board,{fetcher=fetch,env=process.env}={}){
+ if(board?.mode!=='verified_projection'||board.groups?.registration?.albumId?.status!=='ready')throw Error('VERIFIED_REGISTRATION_REQUIRED');
+ const albumId=board.groups.registration.albumId.value;
+ const share=/^ALBUM-BETA-(share_[0-9]+)$/.exec(albumId)?.[1];
+ if(!share)throw Error('UNSUPPORTED_ALBUM_ID');
+ const expected='https://smartb5ajine.onrender.com/api/manifests/'+share;
+ if(!env.AJINE_DIRECTUS_ADMIN_TOKEN)throw Error('ARTWORK_TOKEN_REQUIRED');
+ const url=new URL('https://directus-on-nft.onrender.com/items/AJINE_Album_Campaigns');
+ url.searchParams.set('filter[album_id][_eq]',albumId);
+ url.searchParams.set('fields','album_id,manifest_id,manifest_url,latest_manifest_id,latest_manifest_url');
+ url.searchParams.set('limit','2');
+ const response=await fetcher(url.href,{redirect:'error',headers:{Accept:'application/json',Authorization:'Bearer '+env.AJINE_DIRECTUS_ADMIN_TOKEN},signal:AbortSignal.timeout(30000)});
+ if(!response.ok)throw Error('NFT_PUBLICATION_HTTP_'+response.status);
+ const rows=(await response.json()).data;
+ if(!Array.isArray(rows)||rows.length>1)throw Error('NFT_PUBLICATION_AMBIGUOUS');
+ if(!rows.length)return readLegacyAlbumBackManifest(board,{fetcher});
+ const row=rows[0];
+ if(row.album_id!==albumId||!str(row.manifest_id)||row.latest_manifest_id!==row.manifest_id||row.manifest_url!==expected||row.latest_manifest_url!==expected)throw Error('NFT_PUBLICATION_MISMATCH');
+ const linkedResponse=await fetcher(expected,{redirect:'error',headers:{Accept:'application/json'},signal:AbortSignal.timeout(30000)});
+ if(!linkedResponse.ok)throw Error('LINKED_MANIFEST_HTTP_'+linkedResponse.status);
+ const raw=await linkedResponse.json();
+ const linked=obj(raw.data??raw);
+ if(linked.shareId!==share||linked.publishId!==row.manifest_id)throw Error('LINKED_PUBLICATION_MISMATCH');
+ return projectAlbumBackManifest(board,linked);
 }
-export async function readAlbumBackManifest(board,{fetcher=fetch,verifyArena=verifyArenaArtworkPublication}={}){
+async function readLegacyAlbumBackManifest(board,{fetcher=fetch}={}){
  if(board?.mode!=='verified_projection'||board.groups?.registration?.albumId?.status!=='ready')throw Error('VERIFIED_REGISTRATION_REQUIRED');
  const share=/^ALBUM-BETA-(share_[0-9]+)$/.exec(board.groups.registration.albumId.value)?.[1];
  if(!share)throw Error('UNSUPPORTED_ALBUM_ID');
@@ -77,7 +80,7 @@ export async function readAlbumBackManifest(board,{fetcher=fetch,verifyArena=ver
  if(!candidates.length)throw Error('PUBLISHED_MANIFEST_MISSING');
  if(candidates.length>1&&Date.parse(candidates[0].publishedAt)===Date.parse(candidates[1].publishedAt))throw Error('AMBIGUOUS_PUBLICATION');
  const row=candidates[0];
- if(row.status_!=='live' && !(row.status_==='holding' && await verifyArena(board,row.publishId)===true))throw Error('MANIFEST_NOT_LIVE');
+ if(row.status_!=='live')throw Error('MANIFEST_NOT_LIVE');
  const expected='https://smartb5ajine.onrender.com/api/manifests/'+share;
  if(row.manifestUrl!==expected)throw Error('MANIFEST_URL_MISMATCH');
  let linkedResponse;try{linkedResponse=await fetcher(expected,{redirect:'error',headers:{Accept:'application/json'},signal:AbortSignal.timeout(30000)});}catch(e){throw new Error('LINKED_MANIFEST_FETCH_FAILED: '+(e?.name||'network_error'),{cause:e});}
