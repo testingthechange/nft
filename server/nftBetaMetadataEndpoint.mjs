@@ -2,6 +2,16 @@ import {mysteryPreviewRequired,prepareMysteryPreviewMetadata} from './mysteryPre
 // Read-only NFT metadata based on the CURRENT published Directus manifest.
 // No operator-provided artwork copy and no metadata mutation.
 import {readCommercialPreprintRegistration} from './nftCommercialPreprintEvidence.mjs';
+import pg from 'pg';
+async function verifyStandardRelease(shareId,env){
+ if(!env.AJINE_COMMERCIAL_READONLY_DATABASE_URL)throw Error('STANDARD_RELEASE_READBACK_UNAVAILABLE');
+ const db=new pg.Client({connectionString:env.AJINE_COMMERCIAL_READONLY_DATABASE_URL,connectionTimeoutMillis:5000,statement_timeout:7000});
+ await db.connect();
+ try{await db.query('BEGIN READ ONLY');if((await db.query('SELECT current_database() AS name')).rows[0]?.name!=='directus_h9v5')throw Error('DATABASE_IDENTITY_MISMATCH');
+ const {rows}=await db.query('SELECT release_type FROM public.player_manifests WHERE share_id=$1 ORDER BY id DESC LIMIT 1',[shareId]);
+ if(rows[0]?.release_type!=='standard')throw Error('STANDARD_RELEASE_NOT_CONFIRMED');
+ }finally{await db.end();}
+}
 const PUBLISHED='https://smartb5ajine.onrender.com/api/manifests/';
 const SHARE_ID='share_475784';
 const allowedShares=new Set([SHARE_ID,'share_736487','share_778187']);
@@ -31,7 +41,7 @@ export async function readVerifiedBlockRadiusManifest({fetcher=fetch,env=process
  const record=object(payload?.data?.shareId?payload.data:payload);
  if(record.shareId!==shareId||!tracks(record.tracks).length||!record.publishId||!record.publishedAt)
    throw Error('BETA_PUBLISHED_MANIFEST_NOT_FOUND');
- if(!allowedShares.has(shareId)&&record.release_type!=='standard'&&record.releaseType!=='standard')throw Error('BETA_REGISTRATION_NOT_VERIFIED');
+ if(!allowedShares.has(shareId))await verifyStandardRelease(shareId,env);
  const album=object(record.album);
  const nested=object(object(record.manifest_json||record.manifestJson||record.manifest).album);
  const meta=object(album.meta);
@@ -47,13 +57,13 @@ export async function readVerifiedBlockRadiusManifest({fetcher=fetch,env=process
     manifestId:String(record.id??''),publishedAt:String(record.publishedAt??'')});
 }
 export async function buildFirstBetaMetadata({env=process.env,fetcher=fetch,registrationId='6',readRegistration=readCommercialPreprintRegistration}={}){
- const e=await readRegistration(registrationId);
+ const e=await readRegistration(registrationId,{env});
  if(e?.registrationId!==registrationId||e.verified!==true||e.registrationVerified!==true||
     e.paymentRecordMatched!==true||e.ownershipVerified!==true||
     !/^ALBUM-BETA-share_[0-9]+$/.test(e.albumId??'')||!/^COPY-BETA-[1-9][0-9]*$/.test(e.copyNumber??''))
    throw Error('BETA_REGISTRATION_NOT_VERIFIED');
  const manifest=await readVerifiedBlockRadiusManifest({fetcher,env,shareId:e.albumId.slice('ALBUM-BETA-'.length)});
- const mysteryCard=mysteryPreviewRequired(registrationId,env)?await prepareMysteryPreviewMetadata(e):null;
+ const mysteryCard=mysteryPreviewRequired(registrationId,env)?await prepareMysteryPreviewMetadata(e,{env}):null;
  return Object.freeze({
    ...(mysteryCard?{mysteryCard}:{}),
    name:manifest.albumTitle+' — Beta Album Copy',
