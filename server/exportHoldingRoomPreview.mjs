@@ -13,6 +13,6 @@ export async function previewHoldingRoomOutgoing(requestId){
    if(s?.status!=='ready'||typeof s.value!=='string'||!s.value.trim())throw Error('EXPORT_PREVIEW_INCOMPLETE');
    return [k,s.value];
   }));
-  return {schema_version:1,request_id:requestId,source:'holding-room-1',destination:'holding-room-2',mode:'internal_test_preview',status:'pending',complete:false,delivery_enabled:false,execution_enabled:false,package:{registration:project(c,['registrationId','albumId','copyNumber','registrationDate','registrationStatus']),nft:project(n,['network','contractAddress','tokenId','mintTransactionHash','metadataUrl','mintConfirmationDate'])}};
+  return {schema_version:1,request_id:requestId,source:'holding-room-1',destination:'holding-room-2',mode:'internal_test_preview',status:'pending',complete:false,delivery_enabled:false,execution_enabled:false,package:{...(m.mysteryCard?{mysteryCard:m.mysteryCard}:{}),registration:project(c,['registrationId','albumId','copyNumber','registrationDate','registrationStatus']),nft:project(n,['network','contractAddress','tokenId','mintTransactionHash','metadataUrl','mintConfirmationDate'])}};
  });
 }
