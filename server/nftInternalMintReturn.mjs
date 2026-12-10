@@ -1,3 +1,5 @@
+import {gatherRegisteredMysteryPreview} from './mysteryCardPreviewRegistry.mjs';
+import {deliverMysteryPreview} from './mysteryPreviewReturn.mjs';
 import {mysteryPreviewRequired,prepareMysteryPreviewMetadata} from './mysteryPreviewMetadata.mjs';
 // Internal orchestration only. No public route or automatic execution.
 import {buildNftGatheringBoard} from './nftGatheringBoard.mjs';
@@ -26,6 +28,8 @@ export async function prepareInternalMintReturn({verifiedRegistration,purchase,o
    copyNumber:commercial.copyNumber
  }});
  const board=buildNftGatheringBoard({verifiedRegistration});
+ // Deliver before irreversible mint; receiver is idempotent and display requires minted custody.
+ if(expectedMystery){const previewBoard=await gatherRegisteredMysteryPreview({verifiedRegistration});await deliverMysteryPreview(previewBoard);}
  // Until the rarity printers provide authoritative persisted assignments,
  // never reuse caller-supplied evidence booleans to bypass mint admission.
  const trustedEvidence=Object.freeze({
