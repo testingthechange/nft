@@ -1,3 +1,4 @@
+import {readMysteryPreviewExport} from './mysteryPreviewExport.mjs';
 import {withMarketplaceDatabase} from './marketplacePersistence.mjs';
 export async function readExportNftSlots(b){
  return withMarketplaceDatabase(async db=>{
@@ -17,7 +18,8 @@ export async function readExportNftSlots(b){
   const registrationFields={registrationId:r.registration_id,albumId:r.album_id,copyNumber:r.album_copy_number,registrationDate:r.registration_date,registrationStatus:r.registration_status,purchaseTransactionReference:r.purchase_transaction_id};
   if(Object.values(registrationFields).some(v=>v==null||v===''))throw Error('EXPORT_REGISTRATION_INCOMPLETE');
   const registrationEvidence={source:'nft.Abum_Registration',status:'stored_evidence_ready',slots:Object.fromEntries(Object.entries(registrationFields).map(([key,value])=>[key,{value,status:'ready'}]))};
-  const manifest={registrationEvidence,schemaVersion:1,complete:false,releaseEnabled:false,copyNumber:b.copy_number,nftEvidence:evidence};
+  const mysteryCard=await readMysteryPreviewExport(db,r);
+  const manifest={mysteryCard,registrationEvidence,schemaVersion:1,complete:false,releaseEnabled:false,copyNumber:b.copy_number,nftEvidence:evidence};
   await db.query("INSERT INTO ajine_private.export_holding_room(request_id,manifest) VALUES($1,$2::jsonb) ON CONFLICT(request_id) DO UPDATE SET manifest=ajine_private.export_holding_room.manifest || EXCLUDED.manifest",[b.request_id,JSON.stringify(manifest)]);
   await db.query('COMMIT');
   return {...evidence,registrationSlotsReady:6,holdingRoomStored:true,holdingRoomStatus:'pending'};
