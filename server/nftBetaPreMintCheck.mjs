@@ -29,7 +29,7 @@ export async function checkBlockRadiusPreMint({
     resolveBetaMetadataUrl(expected,{env});
     const metadata=await buildMetadata({env,registrationId});
     if(metadata?.registrationId!==registrationId||
-      !['ALBUM-BETA-share_475784','ALBUM-BETA-share_736487'].includes(metadata?.albumId)||
+      !/^ALBUM-BETA-share_[0-9]+$/.test(metadata?.albumId??'')||
       !/^COPY-BETA-[1-9][0-9]*$/.test(metadata?.copyNumber??'')||
       typeof metadata.image!=='string'||!metadata.image.startsWith('https://')||
       typeof metadata.albumTitle!=='string'||!metadata.albumTitle.trim()||

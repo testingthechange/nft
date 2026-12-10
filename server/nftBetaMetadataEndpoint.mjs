@@ -21,7 +21,7 @@ function validCover(raw){
  return u.href;
 }
 export async function readVerifiedBlockRadiusManifest({fetcher=fetch,env=process.env,shareId=SHARE_ID}={}){
- if(!allowedShares.has(shareId))throw Error('BETA_REGISTRATION_NOT_VERIFIED');
+ if(!/^share_[0-9]+$/.test(shareId))throw Error('BETA_REGISTRATION_NOT_VERIFIED');
  const response=await fetcher(PUBLISHED+encodeURIComponent(shareId),{
   method:'GET',redirect:'error',headers:{Accept:'application/json'},
   signal:AbortSignal.timeout(15000)
@@ -31,6 +31,7 @@ export async function readVerifiedBlockRadiusManifest({fetcher=fetch,env=process
  const record=object(payload?.data?.shareId?payload.data:payload);
  if(record.shareId!==shareId||!tracks(record.tracks).length||!record.publishId||!record.publishedAt)
    throw Error('BETA_PUBLISHED_MANIFEST_NOT_FOUND');
+ if(!allowedShares.has(shareId)&&record.release_type!=='standard'&&record.releaseType!=='standard')throw Error('BETA_REGISTRATION_NOT_VERIFIED');
  const album=object(record.album);
  const nested=object(object(record.manifest_json||record.manifestJson||record.manifest).album);
  const meta=object(album.meta);
@@ -49,7 +50,7 @@ export async function buildFirstBetaMetadata({env=process.env,fetcher=fetch,regi
  const e=await readRegistration(registrationId);
  if(e?.registrationId!==registrationId||e.verified!==true||e.registrationVerified!==true||
     e.paymentRecordMatched!==true||e.ownershipVerified!==true||
-    !allowedShares.has(String(e.albumId??'').replace(/^ALBUM-BETA-/,'') )||!String(e.albumId??'').startsWith('ALBUM-BETA-')||!/^COPY-BETA-[1-9][0-9]*$/.test(e.copyNumber??''))
+    !/^ALBUM-BETA-share_[0-9]+$/.test(e.albumId??'')||!/^COPY-BETA-[1-9][0-9]*$/.test(e.copyNumber??''))
    throw Error('BETA_REGISTRATION_NOT_VERIFIED');
  const manifest=await readVerifiedBlockRadiusManifest({fetcher,env,shareId:e.albumId.slice('ALBUM-BETA-'.length)});
  const mysteryCard=mysteryPreviewRequired(registrationId,env)?await prepareMysteryPreviewMetadata(e):null;
