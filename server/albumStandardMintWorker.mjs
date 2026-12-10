@@ -25,7 +25,7 @@ export function startAlbumStandardMintWorker(env=process.env){
  console.info('ALBUM_STANDARD_MINT',JSON.stringify({registrationId:row.id,status:result.status}));
  break;
  }
- }catch{console.warn('ALBUM_STANDARD_MINT_WORKER_HELD');}
+ }catch(error){const reason=String(error?.message??'');const code=/^[A-Z][A-Z0-9_]{2,100}$/.test(reason)?reason:(/^[0-9A-Z]{5}$/.test(String(error?.code??''))?String(error.code):'UNCLASSIFIED');console.warn('ALBUM_STANDARD_MINT_WORKER_HELD',JSON.stringify({code}));}
  finally{if(source)await source.end().catch(()=>{});if(db)await db.end().catch(()=>{});busy=false;}
  }
  void tick();
