@@ -11,7 +11,10 @@ export async function readLayerTwoCharacterLibrary({token=process.env.AJINE_DIRE
   if(typeof token!=="string" || !token.trim())
     return Object.freeze({ok:false,reason:"nft_directus_token_missing",characters:[]});
   try {
-    const url = ORIGIN+"/items/"+COLLECTION+"?fields="+FIELDS+"&limit=100";
+    const legacyCodes = Array.from({length:12},(_,i)=>codeFor(i+1));
+    const url = ORIGIN+"/items/"+COLLECTION+"?fields="+FIELDS+
+      "&filter[character_code][_in]="+encodeURIComponent(legacyCodes.join(","))+
+      "&limit=100";
     const response = await fetcher(url,{method:"GET",headers:{Authorization:"Bearer "+token,Accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(8000)});
     if(!response.ok) return Object.freeze({ok:false,reason:"nft_directus_read_http_"+response.status,characters:[]});
     const data=(await response.json())?.data;
