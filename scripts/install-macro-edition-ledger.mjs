@@ -49,7 +49,7 @@ try{
   if(!readyForApply)throw Error('EXISTING_DATA_RECONCILIATION_REQUIRED');
   const sql=await readFile(new URL('../server/migrations/macro_edition_budget.sql',import.meta.url),'utf8');
   // Keep inspection locks and migration in one transaction: no check/apply race.
-  const statement=sql.trim().replace(/^BEGIN;\\s*/i,'').replace(/\\s*COMMIT;\\s*$/i,'');
+  const statement=sql.trim().replace(/^BEGIN;\s*/i,'').replace(/\s*COMMIT;\s*$/i,'');
   if(statement===sql.trim()||!statement.includes('CREATE TABLE ajine_private.macro_edition_budget'))throw Error('UNEXPECTED_MIGRATION_FORMAT');
   await db.query(statement);
   const after=(await db.query(schemaQuery)).rows[0];
