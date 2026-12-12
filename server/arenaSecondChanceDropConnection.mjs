@@ -32,11 +32,11 @@ export async function prepareArenaSecondChanceDrop({drop, secret, directusOption
     secret,
   });
   return Object.freeze({
+    ...proposal,
     schemaVersion:'arena.second-chance.directus-proposal.v1',
     configEnabled:configuration.enabled,
     configuredPercentage:configuration.distributionPercentage,
     appliedPercentage:percentage,
-    ...proposal,
     assigned:false,
     issued:false,
     inventoryChanged:false,
