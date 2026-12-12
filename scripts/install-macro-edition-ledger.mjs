@@ -18,15 +18,13 @@ const schemaQuery=`SELECT
 let transaction=false;
 try{
  await db.connect();
- await db.query('BEGIN'); transaction=true;
+ await db.query(apply?'BEGIN':'BEGIN READ ONLY'); transaction=true;
  const name=(await db.query('SELECT current_database() AS name')).rows[0].name;
  if(name!=='ajine_nft_postgres')throw Error('NFT_DATABASE_MISMATCH');
  if(apply){
   if(process.env.AJINE_CONFIRM_MACRO_LEDGER_INSTALL!=='YES')throw Error('AJINE_CONFIRM_MACRO_LEDGER_INSTALL=YES_REQUIRED');
   await db.query('LOCK TABLE ajine_private.mystery_release_supply IN ACCESS EXCLUSIVE MODE');
   await db.query('LOCK TABLE ajine_private.mystery_distribution_ledger IN ACCESS EXCLUSIVE MODE');
- }else{
-  await db.query('SET TRANSACTION READ ONLY');
  }
  const schema=(await db.query(schemaQuery)).rows[0];
  if(!schema.supply||!schema.ledger||!schema.original_reserve)throw Error('BASE_MYSTERY_LEDGER_NOT_READY');
