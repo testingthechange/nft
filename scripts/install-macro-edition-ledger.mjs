@@ -48,10 +48,10 @@ try{
  if(apply&&!already){
   if(!readyForApply)throw Error('EXISTING_DATA_RECONCILIATION_REQUIRED');
   const sql=await readFile(new URL('../server/migrations/macro_edition_budget.sql',import.meta.url),'utf8');
-  // Migration owns its own transaction. Release inspection locks before executing it.
-  await db.query('COMMIT'); transaction=false;
-  await db.query(sql);
-  await db.query('BEGIN'); transaction=true;
+  // Keep inspection locks and migration in one transaction: no check/apply race.
+  const statement=sql.trim().replace(/^BEGIN;\\s*/i,'').replace(/\\s*COMMIT;\\s*$/i,'');
+  if(statement===sql.trim()||!statement.includes('CREATE TABLE ajine_private.macro_edition_budget'))throw Error('UNEXPECTED_MIGRATION_FORMAT');
+  await db.query(statement);
   const after=(await db.query(schemaQuery)).rows[0];
   if(!after.edition_budget||!after.rarity_budget||!after.inventory_view)throw Error('INSTALL_READBACK_MISSING');
   const rows=(await db.query(`SELECT rarity_tier,capacity::text AS capacity FROM ajine_private.macro_rarity_budget WHERE edition_code=$1`,[edition.editionCode])).rows;
