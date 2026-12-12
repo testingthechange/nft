@@ -14,6 +14,7 @@ async function req(path,method='GET',body){
 }
 const e=validateEdition();
 const collections=await req('/collections');
+if(apply&&process.env.AJINE_CONFIRM_MACRO_EDITION_INSTALL!=='YES')throw Error('AJINE_CONFIRM_MACRO_EDITION_INSTALL=YES_REQUIRED');
 const definitions=[
  {name:editionCollection,fields:[
   ['edition_code','string',{max_length:100,is_nullable:false,is_unique:true}],
@@ -58,8 +59,8 @@ async function reconcile(collection,key,row){
  }
 }
 const schemaReady=definitions.every(d=>collections.some(x=>x.collection===d.name));
-if(apply&&!schemaReady&&process.env.AJINE_CONFIRM_MACRO_EDITION_INSTALL!=='YES')throw Error('AJINE_CONFIRM_MACRO_EDITION_INSTALL=YES_REQUIRED');
-if(apply||schemaReady){
+
+if(apply||definitions.every(d=>collections.some(x=>x.collection===d.name))){
  await reconcile(editionCollection,'edition_code',expectedEdition);
  for(const budget of budgets)await reconcile(budgetCollection,'budget_code',budget);
 }
