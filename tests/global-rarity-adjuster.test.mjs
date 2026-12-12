@@ -12,8 +12,8 @@ test('at par: original targets and stable 20-million reference', () => {
   const r = calculateWith({});
   assert.equal(r.referenceUniverse, 20_000_000);
   assert.equal(r.expandedUniverse, 20_000_000);
-  assert.equal(r.tiers[0].adjustedProbability, 0.9);
-  assert.equal(r.tiers[1].adjustedProbability, 0.1);
+  assert.ok(Math.abs(r.tiers[0].adjustedProbability - 0.9) < 1e-10);
+  assert.ok(Math.abs(r.tiers[1].adjustedProbability - 0.1) < 1e-10);
   assert.equal(r.distributionActive, false);
 });
 
