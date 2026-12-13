@@ -1,3 +1,4 @@
+import {cerealMicroRoute} from './cerealMicroReport.mjs';
 import {cerealMacroRoute} from './cerealMacroReport.mjs';
 import {startMacroScheduledInjection} from './macroScheduledInjection.mjs';
 import {albumReleaseGuardRoute} from './albumReleaseGuardRoute.mjs';
@@ -113,6 +114,7 @@ createServer(async (req, res) => {
   }
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
+    if(await cerealMicroRoute(req,res,path,json))return;
     if(await cerealMacroRoute(req,res,path,json))return;
     if(await albumReleaseGuardRoute(req,res,path,json,readJson))return;
     if(path==='/api/skin/test/market'){
