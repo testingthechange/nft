@@ -12,6 +12,6 @@ export async function prepareMysteryPreviewMetadata(e,{gather=gatherRegisteredMy
  if(e?.verified!==true||e.registrationVerified!==true||e.paymentRecordMatched!==true||e.ownershipVerified!==true)throw Error('VERIFIED_REGISTRATION_REQUIRED');
  const board=await gather({verifiedRegistration:{verified:true,record:{registration_id:e.registrationId,album_id:e.albumId,album_copy_number:e.copyNumber}}});
  const p=board.groups.albumRarity.mysteryCardPreview;
- if(p.registryStored!==true||p.preview!==true||p.assigned!==false||p.finalized!==false||p.registrationId!==e.registrationId||p.albumId!==e.albumId||p.copyNumber!==e.copyNumber||p.front.text!=='Hello'||p.front.artworkFileId!==null||hash(p.back.svg)!==p.back.artworkSha256)throw Error('MYSTERY_PREVIEW_NOT_VERIFIED');
+ if(p.registryStored!==true||p.preview!==true||p.assigned!==false||p.finalized!==false||p.registrationId!==e.registrationId||p.albumId!==e.albumId||p.copyNumber!==e.copyNumber||(typeof p.front.text!=='string'||!p.front.text.trim())||p.front.artworkFileId!==null||hash(p.back.svg)!==p.back.artworkSha256)throw Error('MYSTERY_PREVIEW_NOT_VERIFIED');
  return Object.freeze({schemaVersion:'ajine.mystery-preview-metadata.v1',characterCode:p.characterCode,frontSha256:hash(p.front.text),backSha256:p.back.artworkSha256,template:p.back.template,preview:true,assigned:false,finalized:false});
 }
