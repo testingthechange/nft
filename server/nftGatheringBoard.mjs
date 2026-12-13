@@ -14,6 +14,7 @@ const slot = (source, destination, value = null) => Object.freeze({
 const group = fields => Object.freeze(fields);
 const REGISTRATION = "thirdparty.verified-registration";
 const RARITY = "nft.album-rarity-printer";
+const MACRO = "nft.macro-confirmed-assignment";
 const POLYGON = "polygon.verified-readback";
 const STAMP = "nft.album-cover-stamp-printer";
 const ASSEMBLY = "nft.album-assembly";
@@ -21,11 +22,11 @@ const RETURN = "nft.verified-return-json";
 const BURN = "future.pipeline-2";
 
 export const NFT_GATHERING_BOARD_GROUPS = Object.freeze([
-  "registration", "customer", "albumRarity", "polygon", "provenance",
+  "registration", "customer", "albumRarity", "macroMystery", "polygon", "provenance",
   "albumArtwork", "albumCoverStamps", "returnToThirdParty", "exportRequest", "futureBurnJingleCards",
 ]);
 
-export function buildNftGatheringBoard({ verifiedRegistration = null, mockRegistration = null, verifiedPolygon = null, verifiedExport = null, verifiedAlbumArtwork = null } = {}) {
+export function buildNftGatheringBoard({ verifiedRegistration = null, mockRegistration = null, verifiedPolygon = null, verifiedExport = null, verifiedAlbumArtwork = null, verifiedMacroAssignment = null } = {}) {
   // A test-only preview MUST NOT be presented as a confirmed customer registration.
   // Actual authorization/payment checks belong to the trusted registration service.
   const verified = verifiedRegistration?.verified === true;
@@ -61,6 +62,18 @@ export function buildNftGatheringBoard({ verifiedRegistration = null, mockRegist
   if(a!=null && (!verified || a.albumId!==r.album_id || !a.manifestId || !Array.isArray(a.tracks) || !a.tracks.length || a.tracks.some(t=>t.version!=='album'||!Number.isSafeInteger(t.durationSeconds)||t.durationSeconds<=0))) throw Error('Invalid album artwork projection');
   const artworkSlot=value=>slot("thirdparty.published-manifest","nft.album-back-generator",a?value:null);
   const polygonValue = key => polygonReady ? p[key] : null;
+  // Macro data can only be projected after authoritative inventory confirmation.
+  // This does not draw a card, reserve inventory, mint or authorize delivery.
+  const m = verifiedMacroAssignment;
+  const macroReady = m?.confirmed === true && verified &&
+    [r.registration_id,r.album_id,r.album_copy_number].every(v=>typeof v==='string'&&v.trim()) &&
+    m.registrationId === r.registration_id && m.albumId === r.album_id &&
+    m.copyNumber === r.album_copy_number &&
+    ['assignmentRef','releaseId','characterCode','rarityTier','frontArtwork','backArtwork']
+      .every(k=>typeof m[k]==='string'&&m[k].trim());
+  if(m != null && !macroReady) throw Error('INVALID_CONFIRMED_MACRO_ASSIGNMENT');
+  const macroSlot = key => slot(MACRO,'nft.product-assembly+thirdparty.myCollection',macroReady?m[key]:null);
+
   return Object.freeze({
     version: "ajine-nft-gathering-board-v1",
     mode: mock ? "mock_preview" : verified ? "verified_projection" : "not_connected",
@@ -86,6 +99,14 @@ export function buildNftGatheringBoard({ verifiedRegistration = null, mockRegist
         editionNumber: slot(RARITY, "nft.album-assembly+thirdparty.myCollection"),
         editionLimit: slot(RARITY, "nft.album-assembly+thirdparty.myCollection"),
         assignmentId: slot(RARITY, "nft.album-rarity-record"),
+      }),
+      macroMystery: group({
+        assignmentRef: macroSlot('assignmentRef'),
+        releaseId: macroSlot('releaseId'),
+        characterCode: macroSlot('characterCode'),
+        rarityTier: macroSlot('rarityTier'),
+        frontArtwork: macroSlot('frontArtwork'),
+        backArtwork: macroSlot('backArtwork'),
       }),
       polygon: group({
         network: slot(POLYGON, "nft.NFT_Registry+thirdparty.myCollection", polygonReady ? "polygon-amoy" : null),
