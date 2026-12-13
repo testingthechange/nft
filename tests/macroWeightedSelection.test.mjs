@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {simulateMacroSelection as select} from '../server/macroWeightedSelection.mjs';
+const fixture=()=>({schemaVersion:'macro.eligible-inventory.v1',editionCode:'GLOBAL-MACRO-I',reservationAuthorized:false,inventoryChanged:false,distributionEnabled:true,candidates:[{releaseId:'b',rarityTier:'Common',weight:3,available:1},{releaseId:'a',rarityTier:'Common',weight:2,available:100},{releaseId:'c',rarityTier:'Rare',weight:100,available:100}]});
+for(const [ticket,id] of [[0,'a'],[1,'a'],[2,'b'],[4,'b']])test('weighted boundary '+ticket,()=>{const snapshot=fixture(),before=JSON.stringify(snapshot);const r=select({snapshot,rarityTier:'Common',draw:n=>{assert.equal(n,5);return ticket;}});assert.equal(r.selectedReleaseId,id);assert.equal(r.inventoryChanged,false);assert.equal(r.reservationAuthorized,false);assert.equal(r.simulation,true);assert.equal(JSON.stringify(snapshot),before);});
+test('disabled edition never draws',()=>{const snapshot=fixture();snapshot.distributionEnabled=false;assert.equal(select({snapshot,rarityTier:'Common',draw:()=>{throw Error('DRAW');}}).status,'distribution_disabled');});
+test('unavailable rarity never falls back',()=>assert.equal(select({snapshot:fixture(),rarityTier:'Ultimate',draw:()=>{throw Error('DRAW');}}).status,'tier_unavailable'));
+test('invalid draw rejected',()=>assert.throws(()=>select({snapshot:fixture(),rarityTier:'Common',draw:n=>n}),/INVALID_RANDOM_DRAW/));
+test('duplicate candidate rejected',()=>{const snapshot=fixture();snapshot.candidates.push(snapshot.candidates[0]);assert.throws(()=>select({snapshot,rarityTier:'Common'}),/INVALID_CANDIDATE/);});
+test('exhausted candidate rejected',()=>{const snapshot=fixture();snapshot.candidates[0].available=0;assert.throws(()=>select({snapshot,rarityTier:'Common'}),/INVALID_CANDIDATE/);});
+test('unknown rarity rejected',()=>assert.throws(()=>select({snapshot:fixture(),rarityTier:'unknown'}),/INVALID_SELECTION_INPUT/));
