@@ -5,7 +5,7 @@ import {readMasterCharacters} from './masterCharactersRead.mjs';
 import {readMasterReleases} from './masterReleasesRead.mjs';
 
 // Operator-only; never expose as a public endpoint.
-export async function readApprovalPreview(requestId,rootReleaseId){
+export async function readApprovalInputs(requestId,rootReleaseId){
  if(!/^[1-9][0-9]*$/.test(String(requestId)))throw Error('INVALID_REQUEST_ID');
  const token=process.env.AJINE_DIRECTUS_TOKEN;
  if(!token)throw Error('DIRECTUS_TOKEN_REQUIRED');
@@ -14,7 +14,10 @@ export async function readApprovalPreview(requestId,rootReleaseId){
  const {data:request}=await res.json();
  const [c,h,r]=(await Promise.all([readMasterCollections(),readMasterCharacters(),readMasterReleases()])).map(JSON.parse);
  if(c.schemaVersion!=='mystery.collections.v1'||h.schemaVersion!=='mystery.characters.v1'||r.schemaVersion!=='mystery.releases.v1')throw Error('MASTER_SCHEMA_MISMATCH');
- return executeMacroBlueprint({request,collections:c.collections,characters:h.characters,releases:r.releases,rootReleaseId});
+ return {request,collections:c.collections,characters:h.characters,releases:r.releases,rootReleaseId};
+}
+export async function readApprovalPreview(requestId,rootReleaseId){
+ return executeMacroBlueprint(await readApprovalInputs(requestId,rootReleaseId));
 }
 export async function approveMacroRequest({requestId,rootReleaseId,approvedDigest,apply=false}){
  const p=await readApprovalPreview(requestId,rootReleaseId);
