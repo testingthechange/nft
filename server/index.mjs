@@ -1,3 +1,4 @@
+import {startMacroScheduledInjection} from './macroScheduledInjection.mjs';
 import {albumReleaseGuardRoute} from './albumReleaseGuardRoute.mjs';
 import {readAlbumReleasePolicy} from './albumReleasePolicyRead.mjs';
 import {writeAlbumArenaClosure} from './albumArenaClosureWriter.mjs';
@@ -1210,6 +1211,11 @@ createServer(async (req, res) => {
 }).listen(PORT, '0.0.0.0', () => {
   console.log('AJINE NFT API listening on port ' + PORT);
   startArenaScheduledManufacturing();
+
+if (process.env.AJINE_MACRO_SCHEDULER_ENABLED === 'YES') {
+  startMacroScheduledInjection();
+}
+
   startAlbumArenaMintWorker();
   startAlbumStandardMintWorker();
   startAlbumArenaJsonSync();
