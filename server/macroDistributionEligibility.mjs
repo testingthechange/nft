@@ -14,6 +14,6 @@ export function isMacroDistributionEligible({edition, collection, character, rel
   if (![supply.lifetime_max_supply,supply.reserved_count,supply.confirmed_count].every(integer)) return false;
   if (Number(supply.lifetime_max_supply)-Number(supply.reserved_count)-Number(supply.confirmed_count) <= 0) return false;
   // Restricted or unknown scopes fail closed until the scope contract is integrated.
-  if (release.album_scope !== 'global') return false;
+  if (release.album_scope !== 'all') return false;
   return true;
 }
