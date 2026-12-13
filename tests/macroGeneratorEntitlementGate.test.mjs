@@ -1,0 +1,15 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createMacroEntitlementGate} from '../server/macroGeneratorEntitlementGate.mjs';
+const base={registrationId:'r1',source:'original_mystery',verifiedRegistration:true,finalized:true,simulation:false,won:true,rarityTier:'Common',decisionId:'d1'};
+const check=(patch={},source='original_mystery')=>createMacroEntitlementGate({readOutcome:async()=>({...base,...patch})})({registrationId:'r1',source});
+test('requires authority',()=>assert.throws(()=>createMacroEntitlementGate(),/AUTHORITATIVE/));
+test('valid award remains non-executable',async()=>assert.equal((await check()).reservationAuthorized,false));
+test('reject simulation',async()=>assert.rejects(check({simulation:true}),/VERIFIED_FINAL/));
+test('reject unverified registration',async()=>assert.rejects(check({verifiedRegistration:false}),/VERIFIED_FINAL/));
+test('reject unfinished outcome',async()=>assert.rejects(check({finalized:false}),/VERIFIED_FINAL/));
+test('reject identity mismatch',async()=>assert.rejects(check({registrationId:'r2'}),/VERIFIED_FINAL/));
+test('reject invalid rarity',async()=>assert.rejects(check({rarityTier:'invalid'}),/INVALID_AWARD/));
+test('loss is not awarded',async()=>assert.equal((await check({won:false})).status,'not_awarded'));
+test('second chance requires original loss',async()=>assert.rejects(check({source:'second_chance',originalWon:true},'second_chance'),/ORIGINAL_LOSS/));
+test('second chance validates separate award',async()=>assert.equal((await check({source:'second_chance',originalWon:false},'second_chance')).status,'award_validated'));
