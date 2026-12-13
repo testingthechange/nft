@@ -1,0 +1,15 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {drawMacroAward} from '../server/macroAwardDraw.mjs';
+const policy={source:'original_mystery',enabled:true,version:'test',winBasisPoints:800,rarityWeights:[{rarity:'Common',weight:9},{rarity:'Rare',weight:1}]};
+const run=(p=policy,values=[0,0],source='original_mystery',originalWon)=>drawMacroAward({source,policy:p,originalWon},()=>values.shift());
+test('winning boundary',()=>assert.equal(run(policy,[799,0]).won,true));
+test('losing boundary',()=>assert.equal(run(policy,[800]).won,false));
+test('conditional rarity boundary',()=>assert.equal(run(policy,[0,9]).rarityTier,'Rare'));
+test('unconfigured blocked',()=>assert.throws(()=>run(null),/APPROVED_POLICY/));
+test('disabled blocked',()=>assert.throws(()=>run({...policy,enabled:false}),/APPROVED_POLICY/));
+test('second chance separate policy',()=>assert.throws(()=>run(policy,[0,0],'second_chance',false),/APPROVED_POLICY/));
+test('second chance requires loss',()=>assert.throws(()=>run({...policy,source:'second_chance'},[0,0],'second_chance',true),/ORIGINAL_LOSS/));
+test('second chance independent rate',()=>assert.equal(run({...policy,source:'second_chance',winBasisPoints:2000},[1500,0],'second_chance',false).won,true));
+test('no execution authorization',()=>assert.equal(run().reservationAuthorized,false));
+test('duplicate rarity blocked',()=>assert.throws(()=>run({...policy,rarityWeights:[policy.rarityWeights[0],policy.rarityWeights[0]]}),/INVALID_RARITY/));
