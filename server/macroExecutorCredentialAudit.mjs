@@ -13,7 +13,7 @@ const checks=Object.freeze({
   "has_table_privilege(current_user,'ajine_private.macro_award_decisions','SELECT')",
   "has_column_privilege(current_user,'ajine_private.macro_award_decisions','registration_id','INSERT')",
   "has_table_privilege(current_user,'ajine_private.macro_award_policies','SELECT')",
-  "has_table_privilege(current_user,'public.\\\"Abum_Registration\\\"','SELECT')"
+  `has_table_privilege(current_user,'public."Abum_Registration"','SELECT')`
  ],
  reservation:[
   "has_function_privilege(current_user,'ajine_private.reserve_macro_unit(text,text,text,uuid)','EXECUTE')",
