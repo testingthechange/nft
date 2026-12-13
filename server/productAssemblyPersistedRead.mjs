@@ -30,7 +30,8 @@ export async function readPersistedProductAssembly({registrationId,connectionStr
    LEFT JOIN ajine_private.macro_root_release_identity root ON root.release_id=r.release_id
    LEFT JOIN ajine_private.macro_dilution_batch_releases dil ON dil.release_id=r.release_id
    WHERE r.registration_id=$1 AND r.generator_source='original_mystery'
-    AND r.status='confirmed' AND r.assignment_ref IS NOT NULL`,[registrationId]);
+    AND r.status='confirmed' AND r.assignment_ref IS NOT NULL
+    AND r.rarity_tier=COALESCE(a.rarity_tier,'Common')`,[registrationId]);
   if(rows.rows.length>1)throw Error('MULTIPLE_ORIGINAL_MYSTERIES');
   const macro=rows.rows[0]?{...rows.rows[0],confirmed:true}:null;
   const result=assembleProduct({micro,macro});
