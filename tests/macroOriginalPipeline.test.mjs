@@ -17,7 +17,7 @@ function fixture(){
   },
   awardStore:{transaction:async fn=>fn({
    lockRegistration:async()=>{},readVerifiedRegistration:async()=>micro,
-   readDecision:async()=>null,distributionEnabled:async()=>true,
+   readDecision:async()=>({decisionId:'decision1',registrationId,albumId:'album',copyNumber:'copy1',source:'original_mystery',won:false,rarityTier:null,combinedOutcomeFinalized:true,combinedOddsBasisPoints:780,allocationSource:'album_mystery_combined'}),distributionEnabled:async()=>true,
    readApprovedPolicy:async()=>({source:'original_mystery',version:'v1',enabled:true,winBasisPoints:0,rarityWeights:[{rarity:'Common',weight:1}]}),
    insertDecision:async r=>{calls.push('decision');return {decisionId:'decision1',...r};}
   })},
@@ -40,7 +40,7 @@ test('pipeline composes award, eligibility, reserve, confirmation, assembly and 
  const pipeline=createMacroOriginalPipeline(f.parts);
  const result=await pipeline.worker.tick();
  assert.deepEqual(result,{status:'processed',processed:1,errors:0});
- assert.deepEqual(f.calls,['lock','readMicro','decision','checkReservation','inventory','reserve','confirm','complete']);
+ assert.deepEqual(f.calls,['lock','readMicro','checkReservation','inventory','reserve','confirm','complete']);
 });
 test('pipeline fails closed on missing trusted dependency',()=>{
  const f=fixture();delete f.parts.reservationPorts.confirmUnit;
@@ -50,4 +50,23 @@ test('worker stays disabled unless explicitly enabled',async()=>{
  const f=fixture();f.parts.workerOptions={enabled:false,executeEnabled:false};
  assert.deepEqual(await createMacroOriginalPipeline(f.parts).worker.tick(),{status:'disabled',processed:0});
  assert.deepEqual(f.calls,[]);
+});
+
+test('no finalized shared outcome means no inventory reservation or confirmation',async()=>{
+ const f=fixture();
+ f.parts.awardStore.transaction=async fn=>fn({readDecision:async()=>null});
+ const result=await createMacroOriginalPipeline(f.parts).worker.tick();
+ assert.deepEqual(result,{status:'processed',processed:0,errors:1});
+ assert.ok(!f.calls.includes('reserve'));
+ assert.ok(!f.calls.includes('confirm'));
+});
+test('uncoordinated legacy Macro decision is never accepted',async()=>{
+ const f=fixture();
+ f.parts.awardStore.transaction=async fn=>fn({readDecision:async()=>({
+  decisionId:'decision1',registrationId,albumId:'album',copyNumber:'copy1',
+  source:'original_mystery',won:true,rarityTier:'Rare'
+ })});
+ const result=await createMacroOriginalPipeline(f.parts).worker.tick();
+ assert.equal(result.errors,1);
+ assert.ok(!f.calls.includes('reserve'));
 });

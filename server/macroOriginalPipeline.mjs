@@ -1,6 +1,5 @@
 import {createMacroOriginalReadPorts} from './macroOriginalReadPorts.mjs';
 import {createMacroAwardPostgresStore} from './macroAwardPostgresStore.mjs';
-import {createMacroPersistentAward} from './macroPersistentAward.mjs';
 import {createMacroReservationPostgresPorts} from './macroReservationPostgresPorts.mjs';
 import {createOriginalMacroAssignment} from './macroOriginalAssignmentOrchestrator.mjs';
 import {createMacroHandoffPostgresStore} from './macroHandoffPostgresStore.mjs';
@@ -32,10 +31,22 @@ export function createMacroOriginalPipeline({
   readAssembly,
   readQueued
  })){if(typeof port!=='function')throw Error('MACRO_PIPELINE_PORT_REQUIRED:'+name);}
- const executeAward=createMacroPersistentAward({store:awardStore});
+ // Original combined odds are decided upstream by ONE finalized album +
+ // mystery allocation. Never run a new independent Macro draw here.
+ // The decision must already be persisted by the authorized shared allocator.
+ const readFinalizedCombinedDecision=async ({registrationId,source})=>{
+  if(source!=='original_mystery')throw Error('ORIGINAL_ONLY_REQUIRED');
+  const decision=await awardStore.transaction(tx=>tx.readDecision(registrationId,source));
+  if(!decision||decision.source!=='original_mystery'
+    ||decision.combinedOutcomeFinalized!==true
+    ||decision.combinedOddsBasisPoints!==780
+    ||decision.allocationSource!=='album_mystery_combined')
+    throw Error('FINALIZED_COMBINED_ORIGINAL_OUTCOME_REQUIRED');
+  return decision;
+ };
  const executeOriginal=createOriginalMacroAssignment({
   readVerifiedMicro:readPorts.readVerifiedMicro,
-  ensureOriginalDecision:executeAward,
+  ensureOriginalDecision:readFinalizedCombinedDecision,
   readExistingReservation:reservationPorts.readExistingReservation,
   readEligibleInventory:readPorts.readEligibleInventory,
   reserveUnit:reservationPorts.reserveUnit,
