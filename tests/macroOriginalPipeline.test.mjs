@@ -15,6 +15,7 @@ function fixture(){
    readVerifiedMicro:async()=>{calls.push('readMicro');return micro;},
    readEligibleInventory:async()=>{calls.push('inventory');return {schemaVersion:'macro.eligible-inventory.v1',editionCode:'GLOBAL-MACRO-I',distributionEnabled:true,candidates:[{releaseId,rarityTier:'Common',weight:1,available:2}],inventoryChanged:false,reservationAuthorized:false};}
   },
+  readCombinedOutcome:async()=>({registrationId,albumId:'album',copyNumber:'copy1',combinedWon:false,evidenceVerified:true,combinedOddsCertified:true,combinedOddsBasisPoints:780,assignmentAuthorized:true,rarityFinalized:true}),
   awardStore:{transaction:async fn=>fn({
    lockRegistration:async()=>{},readVerifiedRegistration:async()=>micro,
    readDecision:async()=>({decisionId:'decision1',registrationId,albumId:'album',copyNumber:'copy1',source:'original_mystery',won:false,rarityTier:null,combinedOutcomeFinalized:true,combinedOddsBasisPoints:780,allocationSource:'album_mystery_combined'}),distributionEnabled:async()=>true,
@@ -69,4 +70,22 @@ test('uncoordinated legacy Macro decision is never accepted',async()=>{
  const result=await createMacroOriginalPipeline(f.parts).worker.tick();
  assert.equal(result.errors,1);
  assert.ok(!f.calls.includes('reserve'));
+});
+
+test('uncertified Arena combined source refuses original mystery inventory',async()=>{
+ const f=fixture();
+ f.parts.readCombinedOutcome=async()=>({registrationId,albumId:'album',copyNumber:'copy1',combinedWon:false,
+  evidenceVerified:true,combinedOddsCertified:false,combinedOddsBasisPoints:null,assignmentAuthorized:false,rarityFinalized:false});
+ const result=await createMacroOriginalPipeline(f.parts).worker.tick();
+ assert.equal(result.errors,1);
+ assert.equal(f.calls.includes('reserve'),false);
+ assert.equal(f.calls.includes('confirm'),false);
+});
+test('album result and Macro decision must describe same winning outcome',async()=>{
+ const f=fixture();
+ f.parts.readCombinedOutcome=async()=>({registrationId,albumId:'album',copyNumber:'copy1',combinedWon:true,
+  evidenceVerified:true,combinedOddsCertified:true,combinedOddsBasisPoints:780,assignmentAuthorized:true,rarityFinalized:true});
+ const result=await createMacroOriginalPipeline(f.parts).worker.tick();
+ assert.equal(result.errors,1);
+ assert.equal(f.calls.includes('reserve'),false);
 });
