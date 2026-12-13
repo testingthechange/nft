@@ -15,13 +15,13 @@ export async function executeMacroBlueprint({request,collections,characters,rele
  // Caller must supply a dedicated PostgreSQL client, not a pool.
  await client.query('BEGIN');
  try{
-  const {rows}=await client.query(`SELECT s.edition_code,s.rarity_tier,i.collection_id,i.character_code,e.collection_code FROM ajine_private.mystery_release_supply s JOIN ajine_private.macro_root_release_identity i ON i.release_id=s.release_id AND i.edition_code=s.edition_code JOIN ajine_private.macro_edition_roots e ON e.edition_code=i.edition_code AND e.collection_id=i.collection_id WHERE s.release_id=$1 FOR UPDATE OF s`,[rootReleaseId]);
+  const {rows}=await client.query(`SELECT s.edition_code,s.rarity_tier,i.collection_id,i.character_code,e.collection_code FROM ajine_private.mystery_release_supply s JOIN ajine_private.macro_root_release_identity i ON i.release_id=s.release_id AND i.edition_code=s.edition_code JOIN ajine_private.macro_edition_roots e ON e.edition_code=i.edition_code AND e.collection_id=i.collection_id WHERE s.release_id=$1`,[rootReleaseId]);
   if(rows.length!==1||rows[0].edition_code!==b.editionCode||rows[0].rarity_tier!==b.macroRarity||rows[0].collection_id!==source.id||rows[0].collection_code!==b.sourceCollectionCode||rows[0].character_code!==character.character_code)throw Error('ROOT_LEDGER_MISMATCH');
-  const approval=await client.query(`SELECT event_id FROM ajine_private.macro_allocation_approvals WHERE event_id=$1 AND source_release=$2 AND collection_code=$3 AND quantity=$4 AND releases=$5::jsonb AND blueprint_digest=$6 FOR SHARE`,[eventId,rootReleaseId,b.collectionCode,b.quantity,JSON.stringify(b.releases),digest]);
+  const approval=await client.query(`SELECT event_id FROM ajine_private.macro_allocation_approvals WHERE event_id=$1 AND source_release=$2 AND collection_code=$3 AND quantity=$4 AND releases=$5::jsonb AND blueprint_digest=$6`,[eventId,rootReleaseId,b.collectionCode,b.quantity,JSON.stringify(b.releases),digest]);
   if(approval.rows.length!==1)throw Error('TRUSTED_APPROVAL_MISMATCH');
-  const result=await client.query('SELECT ajine_private.inject_macro_batch($1::uuid,$2::uuid,$3::text,$4::jsonb) AS quantity',[eventId,rootReleaseId,b.collectionCode,JSON.stringify(b.releases)]);
+  const result=await client.query('SELECT ajine_private.execute_approved_macro_batch($1::uuid,$2::uuid,$3::text,$4::jsonb,$5::text) AS quantity',[eventId,rootReleaseId,b.collectionCode,JSON.stringify(b.releases),digest]);
   if(String(result.rows[0]?.quantity)!==String(b.quantity))throw Error('BATCH_READBACK_MISMATCH');
   await client.query('COMMIT');
-  return {...b,eventId,digest,rootReleaseId,authorized:true,inventoryChanged:true,confirmationWriteback:false};
+  return {...b,eventId,digest,rootReleaseId,authorized:true,inventoryChanged:null,confirmationWriteback:false};
  }catch(error){await client.query('ROLLBACK');throw error;}
 }
