@@ -33,6 +33,9 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION ajine_private.confirm_macro_unit(uuid) FROM PUBLIC;
--- Installer must have authority to transfer ownership; do not grant runtime execution.
-ALTER FUNCTION ajine_private.confirm_macro_unit(uuid) OWNER TO macro_reservation_writer;
+-- Keep installer ownership because managed PostgreSQL users may not SET ROLE to
+-- macro_reservation_writer. SECURITY DEFINER still runs with function-owner rights.
+-- No EXECUTE grant is made to any application or public role.
+-- A separately reviewed privileged deployment can assign a dedicated function
+-- owner in environments that support SET ROLE; this migration is install-only.
 COMMIT;
