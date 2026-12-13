@@ -1,4 +1,5 @@
 import pg from 'pg';
+import {enqueueMacroMintHandoff} from './macroMintHandoff.mjs';
 import {executeStandardMint} from './albumStandardMintExecution.mjs';
 export function startAlbumStandardMintWorker(env=process.env){
  if(env.AJINE_ALBUM_STANDARD_MINT_ENABLED!=='true'||! /^[1-9][0-9]*$/.test(env.AJINE_ALBUM_STANDARD_MINT_MIN_REGISTRATION_ID??'')||BigInt(env.AJINE_ALBUM_STANDARD_MINT_MIN_REGISTRATION_ID)<33n||env.AJINE_BETA_MINT_ENDPOINT_ENABLED!=='true'||env.AJINE_AMOY_MINT_ENABLED!=='true'||env.AJINE_BETA_MINT_DELIVERY_READY!=='true'||!env.AJINE_COMMERCIAL_READONLY_DATABASE_URL||!env.AJINE_CAMPAIGN_DATABASE_URL)return;
@@ -20,8 +21,24 @@ export function startAlbumStandardMintWorker(env=process.env){
  await source.query('ROLLBACK');
  for(const row of rows){
  const existing=await db.query('SELECT status FROM ajine_private.album_arena_mint_attempts WHERE registration_id=$1',[row.id]);
- if(existing.rows.length)continue;
+ if(existing.rows.length){
+  if(existing.rows[0].status==='stored' && env.AJINE_MACRO_MINT_HANDOFF_ENABLED==='true'){
+   const confirmed=await db.query('SELECT album_id,copy_number FROM ajine_private.album_arena_mint_attempts WHERE registration_id=$1 AND status=$2',[row.id,'stored']);
+   if(confirmed.rows.length===1){
+    try{await enqueueMacroMintHandoff(db,{registrationId:row.id,albumId:confirmed.rows[0].album_id,copyNumber:confirmed.rows[0].copy_number,purchaseMode:'standard',env});}
+    catch(error){console.warn('MACRO_HANDOFF_HELD',String(error?.message??'UNCLASSIFIED'));}
+   }
+  }
+  continue;
+ }
  const result=await executeStandardMint(db,{registrationId:row.id,env});
+ if(result.status==='stored' && env.AJINE_MACRO_MINT_HANDOFF_ENABLED==='true'){
+  const confirmed=await db.query('SELECT album_id,copy_number FROM ajine_private.album_arena_mint_attempts WHERE registration_id=$1 AND status=$2',[row.id,'stored']);
+  if(confirmed.rows.length===1){
+   try{await enqueueMacroMintHandoff(db,{registrationId:row.id,albumId:confirmed.rows[0].album_id,copyNumber:confirmed.rows[0].copy_number,purchaseMode:'standard',env});}
+   catch(error){console.warn('MACRO_HANDOFF_HELD',String(error?.message??'UNCLASSIFIED'));}
+  }
+ }
  console.info('ALBUM_STANDARD_MINT',JSON.stringify({registrationId:row.id,status:result.status}));
  break;
  }
