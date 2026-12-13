@@ -1,4 +1,5 @@
 import {createMacroOriginalReadPorts} from './macroOriginalReadPorts.mjs';
+import {createArenaCombinedOutcomeReader} from './arenaCombinedOutcomeRead.mjs';
 import {createMacroAwardPostgresStore} from './macroAwardPostgresStore.mjs';
 import {createMacroReservationPostgresPorts} from './macroReservationPostgresPorts.mjs';
 import {createOriginalMacroAssignment} from './macroOriginalAssignmentOrchestrator.mjs';
@@ -12,6 +13,7 @@ import {createMacroHandoffQueueReader,createMacroHandoffWorker} from './macroHan
 // Macro edition distribution, policy approval and worker gates remain mandatory.
 export function createMacroOriginalPipeline({
  readPorts=createMacroOriginalReadPorts(),
+ readCombinedOutcome=createArenaCombinedOutcomeReader(),
  awardStore=createMacroAwardPostgresStore(),
  reservationPorts=createMacroReservationPostgresPorts(),
  handoffStore=createMacroHandoffPostgresStore(),
@@ -21,6 +23,7 @@ export function createMacroOriginalPipeline({
 }={}){
  for(const [name,port] of Object.entries({
   readVerifiedMicro:readPorts?.readVerifiedMicro,
+  readCombinedOutcome,
   readEligibleInventory:readPorts?.readEligibleInventory,
   awardTransaction:awardStore?.transaction,
   readExistingReservation:reservationPorts?.readExistingReservation,
@@ -36,8 +39,14 @@ export function createMacroOriginalPipeline({
  // The decision must already be persisted by the authorized shared allocator.
  const readFinalizedCombinedDecision=async ({registrationId,source})=>{
   if(source!=='original_mystery')throw Error('ORIGINAL_ONLY_REQUIRED');
+  const evidence=await readCombinedOutcome({registrationId});
+  if(evidence?.evidenceVerified!==true||evidence.registrationId!==registrationId
+   ||evidence.combinedOddsCertified!==true
+   ||evidence.combinedOddsBasisPoints!==780
+   ||evidence.assignmentAuthorized!==true
+   ||evidence.rarityFinalized!==true)throw Error('COMBINED_ALBUM_ALLOCATION_NOT_CERTIFIED');
   const decision=await awardStore.transaction(tx=>tx.readDecision(registrationId,source));
-  if(!decision||decision.source!=='original_mystery'
+  if(!decision||decision.registrationId!==registrationId||decision.albumId!==evidence.albumId||decision.copyNumber!==evidence.copyNumber||decision.won!==evidence.combinedWon||decision.source!=='original_mystery'
     ||decision.combinedOutcomeFinalized!==true
     ||decision.combinedOddsBasisPoints!==780
     ||decision.allocationSource!=='album_mystery_combined')
