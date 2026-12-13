@@ -39,9 +39,11 @@ BEGIN
 END
 $preflight$;
 
+-- Change SET only; regranting ADMIN to the original grantor is forbidden.
+-- Omitted ADMIN and INHERIT options retain their prior values.
 -- Granting SET is temporary and transactionally reversible.
 GRANT macro_reservation_writer TO ajine_nft_postgres_user
- WITH ADMIN TRUE, INHERIT FALSE, SET TRUE;
+ WITH SET TRUE;
 SET ROLE macro_reservation_writer;
 GRANT EXECUTE ON FUNCTION
  ajine_private.reserve_macro_unit(text,text,text,uuid)
@@ -49,7 +51,7 @@ GRANT EXECUTE ON FUNCTION
 RESET ROLE;
 -- Restore exactly the membership options established in the preflight.
 GRANT macro_reservation_writer TO ajine_nft_postgres_user
- WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
+ WITH SET FALSE;
 
 DO $verify$
 BEGIN
