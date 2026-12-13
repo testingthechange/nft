@@ -1,6 +1,7 @@
 import {cerealMicroRoute} from './cerealMicroReport.mjs';
 import {cerealMacroRoute} from './cerealMacroReport.mjs';
 import {startMacroScheduledInjection} from './macroScheduledInjection.mjs';
+import {startVerifiedMacroOriginalWorker} from './macroVerifiedStartup.mjs';
 import {albumReleaseGuardRoute} from './albumReleaseGuardRoute.mjs';
 import {readAlbumReleasePolicy} from './albumReleasePolicyRead.mjs';
 import {writeAlbumArenaClosure} from './albumArenaClosureWriter.mjs';
@@ -1222,6 +1223,13 @@ if (process.env.AJINE_MACRO_SCHEDULER_ENABLED === 'YES') {
 
   startAlbumArenaMintWorker();
   startAlbumStandardMintWorker();
+  // Original-mystery worker stays OFF unless three explicit gates, database
+  // prerequisites, approved odds and scoped credentials all pass.
+  void startVerifiedMacroOriginalWorker().then(result=>{
+    console.info('MACRO_ORIGINAL_STARTUP',result.status);
+  }).catch(error=>{
+    console.warn('MACRO_ORIGINAL_STARTUP_HELD',/^[A-Z][A-Z0-9_]{2,100}$/.test(error?.message??'')?error.message:'UNCLASSIFIED');
+  });
   startAlbumArenaJsonSync();
   startAlbumReleaseOutboundSync();
   startCommercialReleaseModeMirror();
