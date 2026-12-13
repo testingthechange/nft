@@ -1,6 +1,6 @@
 BEGIN;
 CREATE ROLE macro_reservation_writer NOLOGIN NOINHERIT;
-GRANT macro_reservation_writer TO ajine_nft_postgres_user;
+GRANT macro_reservation_writer TO CURRENT_USER;
 GRANT USAGE, CREATE ON SCHEMA ajine_private TO macro_reservation_writer;
 GRANT SELECT, INSERT ON ajine_private.macro_reservations TO macro_reservation_writer;
 GRANT SELECT, UPDATE(reserved_count) ON ajine_private.mystery_release_supply TO macro_reservation_writer;
@@ -48,6 +48,6 @@ $writer$;
 REVOKE ALL ON FUNCTION ajine_private.reserve_macro_unit(text,text,text,uuid) FROM PUBLIC;
 ALTER FUNCTION ajine_private.reserve_macro_unit(text,text,text,uuid) OWNER TO macro_reservation_writer;
 REVOKE CREATE ON SCHEMA ajine_private FROM macro_reservation_writer;
-GRANT EXECUTE ON FUNCTION ajine_private.reserve_macro_unit(text,text,text,uuid) TO ajine_nft_postgres_user;
-REVOKE macro_reservation_writer FROM ajine_nft_postgres_user;
+-- No application execution grant until trusted entitlement is wired.
+REVOKE macro_reservation_writer FROM CURRENT_USER;
 COMMIT;
