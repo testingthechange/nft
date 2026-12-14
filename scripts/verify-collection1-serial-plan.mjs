@@ -7,7 +7,12 @@ import {buildCollection1SerialPlan} from '../server/collections/collection1Seria
 
 const connectionString=process.env.AJINE_CAMPAIGN_DATABASE_URL;
 if(!connectionString)throw Error('AJINE_CAMPAIGN_DATABASE_URL_REQUIRED');
-const db=new pg.Client({connectionString,connectionTimeoutMillis:7000,statement_timeout:30000});
+const db=new pg.Client({
+ connectionString,
+ connectionTimeoutMillis:7000,
+ statement_timeout:30000,
+ ssl:process.env.PGSSLMODE==='require'?{rejectUnauthorized:false}:undefined
+});
 let transaction=false;
 try{
  await db.connect();
@@ -45,6 +50,7 @@ try{
   collectionStatus:rows[0]?.collection_status,
   artworkAssignedCount:rows.filter(x=>x.release_artwork||x.character_artwork).length,
   distributionEnabled:rows.some(x=>x.release_distribution_enabled)||rows[0]?.collection_distribution_enabled===true,
+  pairedShowcases:plan.pairedShowcases,
   serialRanges:plan.releases,
   serialsMaterialized:false,
   inventoryChanged:false

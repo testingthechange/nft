@@ -47,15 +47,36 @@ export function buildCollection1SerialPlan(releases, { expectedTotal = EXPECTED_
     return Object.freeze({
       releaseCode,
       quantity,
+      characterCode: row.character_code ?? null,
+      characterName: row.character_name ?? null,
+      rarityTier: row.rarity_tier ?? null,
       firstSerial: collection1CardSerialId({ releaseCode, sequence: 1 }),
       lastSerial: collection1CardSerialId({ releaseCode, sequence: quantity })
     });
   });
   if (total !== expectedTotal) throw new Error('COLLECTION1_RELEASE_TOTAL_MISMATCH');
+  const rarityGroups = new Map();
+  for (const item of plan) {
+    if (!item.rarityTier) throw new Error('COLLECTION1_RARITY_REQUIRED');
+    const group = rarityGroups.get(item.rarityTier) ?? [];
+    group.push(item);
+    rarityGroups.set(item.rarityTier, group);
+  }
+  const pairedShowcases = ['Rare', 'Uncommon', 'Common'].map(rarityTier => {
+    const members = rarityGroups.get(rarityTier) ?? [];
+    if (members.length !== 2) throw new Error('COLLECTION1_SHOWCASE_PAIR_REQUIRED:' + rarityTier);
+    return Object.freeze({
+      rarityTier,
+      characterCount: members.length,
+      combinedQuantity: members.reduce((sum, item) => sum + item.quantity, 0),
+      characters: Object.freeze(members)
+    });
+  });
   return Object.freeze({
     collectionCode: COLLECTION_CODE,
     totalUnits: total,
     releaseCount: plan.length,
+    pairedShowcases: Object.freeze(pairedShowcases),
     serialsMaterialized: false,
     inventoryChanged: false,
     releases: Object.freeze(plan)
