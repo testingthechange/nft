@@ -7,7 +7,12 @@ import {buildCollection1SerialPlan} from '../server/collections/collection1Seria
 
 const connectionString=process.env.AJINE_CAMPAIGN_DATABASE_URL;
 if(!connectionString)throw Error('AJINE_CAMPAIGN_DATABASE_URL_REQUIRED');
-const db=new pg.Client({connectionString,connectionTimeoutMillis:7000,statement_timeout:30000});
+const db=new pg.Client({
+ connectionString,
+ connectionTimeoutMillis:7000,
+ statement_timeout:30000,
+ ssl:process.env.PGSSLMODE==='require'?{rejectUnauthorized:false}:undefined
+});
 let transaction=false;
 try{
  await db.connect();
