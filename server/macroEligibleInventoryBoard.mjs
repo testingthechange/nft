@@ -16,5 +16,5 @@ export function gatherMacroEligibleInventory({collections,characters,releases,su
   candidates.push({releaseId:id,rarityTier:supply.rarity_tier,weight:Number(release.distribution_weight),available:Number(supply.lifetime_max_supply)-Number(supply.reserved_count)-Number(supply.confirmed_count)});
  }
  candidates.sort((a,b)=>a.releaseId.localeCompare(b.releaseId));
- return {schemaVersion:'macro.eligible-inventory.v1',editionCode:'GLOBAL-MACRO-I',distributionEnabled:candidates.length>0,candidates,inventoryChanged:false,reservationAuthorized:false};
+ return {schemaVersion:'macro.eligible-inventory.v1',distributionEnabled:candidates.length>0,candidates,inventoryChanged:false,reservationAuthorized:false};
 }
