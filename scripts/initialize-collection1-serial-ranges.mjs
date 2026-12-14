@@ -35,7 +35,9 @@ try{
  const migration=await readFile(new URL('../server/migrations/collection1_serial_ranges.sql',import.meta.url),'utf8');
  const statements=migration.trim().replace(/^BEGIN;\s*/i,'').replace(/\s*COMMIT;\s*$/i,'');
  if(!statements.includes('ADD COLUMN IF NOT EXISTS collection_serial_prefix'))throw Error('UNEXPECTED_SERIAL_MIGRATION');
- if(apply)await db.query(statements);
+ // Apply the additive DDL inside the transaction in both modes. Dry-run rolls
+ // it back at the end, so subsequent validation can inspect the proposed columns.
+ await db.query(statements);
 
  const {rows}=await db.query(`
   SELECT r.id::text AS release_id,r.release_code,r.release_name,
