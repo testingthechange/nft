@@ -1,5 +1,6 @@
 import {cerealMicroRoute} from './cerealMicroReport.mjs';
 import {cerealMacroRoute} from './cerealMacroReport.mjs';
+import {cerealStandardPingRoute} from './cerealStandardPingReport.mjs';
 import {cerealCollection1LedgerRoute} from './cerealCollection1LedgerReport.mjs';
 import {startMacroScheduledInjection} from './macroScheduledInjection.mjs';
 import {startVerifiedMacroOriginalWorker} from './macroVerifiedStartup.mjs';
@@ -119,6 +120,7 @@ createServer(async (req, res) => {
     if(await cerealMicroRoute(req,res,path,json))return;
     if(await cerealMacroRoute(req,res,path,json))return;
     if(await cerealCollection1LedgerRoute(req,res,path,json))return;
+    if(await cerealStandardPingRoute(req,res,path,json))return;
     if(await albumReleaseGuardRoute(req,res,path,json,readJson))return;
     if(path==='/api/skin/test/market'){
       const origin=process.env.AJINE_SKIN_TEST_ORIGIN;
