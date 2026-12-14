@@ -12,7 +12,7 @@ const mystery={confirmed:true,registrationId:'R1',albumId:'ALBUM-1',copyNumber:'
 test('standard registration requests one confirmed mystery into Gathering Board before NFT push',async()=>{
  let calls=0;
  const bridge=createStandardGatheringMacroBridge({requestMacro:async request=>{
-  calls++;assert.deepEqual(request,{registrationId:'R1',albumId:'ALBUM-1',copyNumber:'COPY-1'});return mystery;
+  calls++;assert.deepEqual(request,{registrationId:'R1',albumId:'ALBUM-1',copyNumber:'COPY-1',quantity:1,requestId:JSON.stringify(['standard-mystery','R1','ALBUM-1','COPY-1'])});return mystery;
  }});
  const result=await bridge({verifiedRegistration});
  assert.equal(calls,1);
