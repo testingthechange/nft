@@ -14,7 +14,6 @@ export function createMacroAwardPostgresStore({connectionString=process.env.AJIN
     lockRegistration:id=>db.query("SELECT pg_advisory_xact_lock(hashtextextended('macro-award:'||$1,0))",[id]),
     readVerifiedRegistration:id=>one(`SELECT registration_id AS "registrationId",album_id AS "albumId",album_copy_number AS "copyNumber",true AS "verifiedRegistration" FROM public."Abum_Registration" WHERE registration_id=$1 AND registration_status='verified'`,[id]),
     readDecision:(id,source)=>one('SELECT '+fields+' FROM ajine_private.macro_award_decisions WHERE registration_id=$1 AND generator_source=$2',[id,source]),
-    distributionEnabled:async()=> (await one("SELECT distribution_enabled AS enabled FROM ajine_private.macro_edition_budget WHERE edition_code='GLOBAL-MACRO-I'"))?.enabled===true,
     readApprovedPolicy:source=>one('SELECT generator_source AS source,version,enabled,win_basis_points AS "winBasisPoints",rarity_weights AS "rarityWeights" FROM ajine_private.macro_award_policies WHERE generator_source=$1 AND enabled',[source]),
     insertDecision:r=>one('INSERT INTO ajine_private.macro_award_decisions(registration_id,album_id,copy_number,generator_source,won,rarity_tier,policy_version,original_decision_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING '+fields,[r.registrationId,r.albumId,r.copyNumber,r.source,r.won,r.rarityTier,r.policyVersion,r.originalDecisionId])
    });
