@@ -41,6 +41,7 @@ export function startAlbumStandardMintWorker(env=process.env){
   if(e.registrationVerified!==true||e.paymentRecordMatched!==true||e.ownershipVerified!==true||e.registrationId!==row.id)throw Error('PING_REGISTRATION_NOT_VERIFIED');
   const bridge=createStandardGatheringMacroBridge({requestMacro:async po=>({confirmed:true,registrationId:po.registrationId,albumId:po.albumId,copyNumber:po.copyNumber,assignmentRef:'TEST-ONLY-'+po.registrationId,releaseId:'TEST-ONLY',characterCode:'TEST-ONLY',rarityTier:'Common',frontArtwork:'TEST-ONLY-FRONT',backArtwork:'TEST-ONLY-BACK'})});
   const preview=await bridge({verifiedRegistration:{verified:true,record:{registration_id:e.registrationId,album_id:e.albumId,album_copy_number:e.copyNumber}}});
+  await db.query("INSERT INTO ajine_private.standard_gathering_ping_receipts(registration_id,copy_number,assignment_ref) VALUES ($1,$2,$3) ON CONFLICT (registration_id) DO NOTHING",[row.id,e.copyNumber,preview.board.groups.macroMystery.assignmentRef.value]);
   console.info('STANDARD_GATHERING_PING',JSON.stringify({registrationId:row.id,copyNumber:e.copyNumber,assignmentRef:preview.board.groups.macroMystery.assignmentRef.value,packagePreviewReady:preview.readyForDownstreamValidation,testOnly:true,mintAuthorized:false,nftPushed:false}));
   break;
  }
