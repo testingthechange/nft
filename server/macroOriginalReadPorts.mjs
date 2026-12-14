@@ -42,11 +42,6 @@ export function createMacroOriginalReadPorts({
     const {rows:identity}=await db.query(`SELECT album_id FROM public."Abum_Registration"
       WHERE registration_id=$1 AND registration_status='verified'`,[registrationId]);
     if(identity.length!==1||identity[0].album_id!==albumId)throw Error('MACRO_INVENTORY_REGISTRATION_MISMATCH');
-    const {rows:editions}=await db.query(`SELECT edition_code,distribution_enabled
-      FROM ajine_private.macro_edition_budget WHERE edition_code='GLOBAL-MACRO-I'`);
-    if(editions.length!==1)throw Error('MACRO_EDITION_REQUIRED');
-    // Do not construct an optimistic snapshot while distribution is disabled.
-    if(editions[0].distribution_enabled!==true)throw Error('MACRO_EDITION_NOT_ACTIVE');
     const {rows}=await db.query(`SELECT
       s.release_id::text AS supply_id,s.edition_code,s.rarity_tier AS supply_rarity,
       s.lifetime_max_supply,s.reserved_count,s.confirmed_count,
@@ -77,7 +72,7 @@ export function createMacroOriginalReadPorts({
       collection_code:row.collection_code,activation_at:row.collection_activation?.toISOString?.()??row.collection_activation,
       status:row.collection_status,distribution_enabled:row.collection_enabled});}
     }
-    return gatherMacroEligibleInventory({edition:editions[0],collections,characters,releases,supplies,now:now()});
+    return gatherMacroEligibleInventory({collections,characters,releases,supplies,now:now()});
    });
   }
  });
