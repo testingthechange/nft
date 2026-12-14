@@ -15,7 +15,8 @@ export function createStandardGatheringMacroBridge({requestMacro}={}){
   // once per item for multi-quantity Standard orders.
   const request={registrationId:record.registration_id,albumId:record.album_id,
    copyNumber:record.album_copy_number};
-  const assigned=await requestMacro(request);
+  const purchaseOrder=Object.freeze({...request,quantity:1,requestId:JSON.stringify(['standard-mystery',request.registrationId,request.albumId,request.copyNumber])});
+  const assigned=await requestMacro(purchaseOrder);
   if(assigned?.confirmed!==true
    ||assigned.registrationId!==request.registrationId
    ||assigned.albumId!==request.albumId
