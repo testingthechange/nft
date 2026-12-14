@@ -15,7 +15,6 @@ export function createMacroPersistentAward({store}={}){
     if(existing.registrationId!==registrationId||existing.source!==source||existing.albumId!==identity.albumId||existing.copyNumber!==identity.copyNumber)throw Error('AWARD_IDENTITY_MISMATCH');
     return existing;
    }
-   if(await tx.distributionEnabled()!==true)throw Error('MACRO_EDITION_NOT_ACTIVE');
    let original=null;
    if(source==='second_chance'){
     original=await tx.readDecision(registrationId,'original_mystery');
