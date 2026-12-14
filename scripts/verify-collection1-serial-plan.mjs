@@ -50,6 +50,7 @@ try{
   collectionStatus:rows[0]?.collection_status,
   artworkAssignedCount:rows.filter(x=>x.release_artwork||x.character_artwork).length,
   distributionEnabled:rows.some(x=>x.release_distribution_enabled)||rows[0]?.collection_distribution_enabled===true,
+  pairedShowcases:plan.pairedShowcases,
   serialRanges:plan.releases,
   serialsMaterialized:false,
   inventoryChanged:false
