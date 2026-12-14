@@ -1,9 +1,9 @@
 // Pure preselection gate. Reservation must separately enforce atomic capacity.
 const integer = v => /^(0|[1-9][0-9]*)$/.test(String(v)) && Number.isSafeInteger(Number(v));
 const started = (v, now) => typeof v === 'string' && Number.isFinite(Date.parse(v)) && Date.parse(v) <= now;
-export function isMacroDistributionEligible({edition, collection, character, release, supply, now, albumId} = {}) {
-  if (!Number.isFinite(now) || !edition || !collection || !character || !release || !supply) return false;
-  if (edition.edition_code !== 'GLOBAL-MACRO-I' || edition.distribution_enabled !== true || supply.edition_code !== edition.edition_code) return false;
+export function isMacroDistributionEligible({collection, character, release, supply, now, albumId} = {}) {
+  if (!Number.isFinite(now) || !collection || !character || !release || !supply) return false;
+  if (supply.edition_code !== 'GLOBAL-MACRO-I') return false;
   if (collection.id == null || character.id == null || release.id == null || character.master_collection !== collection.id || release.character !== character.id || supply.release_id !== release.id) return false;
   if (collection.collection_code === 'MACRO-TEST-COLLECTION' || collection.distribution_enabled !== true || release.distribution_enabled !== true) return false;
   if (collection.status !== 'active' || release.status !== 'active') return false;
