@@ -9,13 +9,9 @@ test('Block 1 is a declaration-only 40 million unit edition sourced by Collectio
   assert.equal(edition.totalUnits, 40_000_000);
   assert.equal(edition.sourceCollection.collectionNumber, 1);
   assert.equal(edition.sourceCollection.collectionName, 'Street Pharaohs');
+  assert.equal(edition.sourceCollection.collectionCode, 'STREET-PHARAOHS');
   assert.equal(edition.role, 'declaration_only');
   assert.equal(edition.inventoryProvisioning, false);
   assert.equal(edition.distributionEnabled, false);
   assert.deepEqual(edition.operationalConnections, []);
-});
-
-test('Block 1 source collection reference is deliberately unresolved until verified in Directus', () => {
-  assert.equal(block1Edition.sourceCollection.canonicalCollectionCode, null);
-  assert.equal(block1Edition.sourceCollection.relationshipStatus, 'pending_directus_reference');
 });
