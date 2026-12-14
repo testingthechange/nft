@@ -24,6 +24,45 @@ export function createMacroOriginalReadPorts({
   finally{await db.end().catch(()=>{});}
  }
  return Object.freeze({
+  // Collection 1 is the source for random printing. This query deliberately
+  // does not use macro_edition_budget as a selection source. Edition ownership
+  // is only checked against the supply rows; issuance remains separately gated
+  // by the existing protected reserve/confirm functions.
+  async readStreetPharaohInventory(){
+   return read(async db=>{
+    const {rows:collection}=await db.query(`SELECT id::text AS id,collection_code,status,distribution_enabled,activation_at
+      FROM public."AJINE_Master_Collections" WHERE collection_code='STREET-PHARAOHS'`);
+    if(collection.length!==1)throw Error('STREET_PHARAOHS_COLLECTION_REQUIRED');
+    const {rows}=await db.query(`SELECT r.id::text AS "releaseId",r.rarity_tier AS "rarityTier",
+       r.status AS "releaseStatus",r.distribution_enabled AS "releaseEnabled",
+       r.activation_at AS "releaseActivation",r.deactivation_at AS "releaseDeactivation",
+       r.album_scope AS "albumScope",s.edition_code AS "editionCode",
+       s.lifetime_max_supply AS "capacity",s.reserved_count AS "reserved",
+       s.confirmed_count AS "confirmed"
+       FROM public."AJINE_Master_Releases" r
+       JOIN public."AJINE_Characters" ch ON ch.id=r.character
+       JOIN ajine_private.mystery_release_supply s ON s.release_id=r.id
+       WHERE ch.master_collection=$1::uuid AND s.edition_code='GLOBAL-MACRO-I'
+       ORDER BY r.id`,[collection[0].id]);
+    const nowMs=now();
+    const activeDate=v=>v!=null&&Number.isFinite(new Date(v).getTime())&&new Date(v).getTime()<=nowMs;
+    const collectionActive=collection[0].status==='active'&&collection[0].distribution_enabled===true
+      &&activeDate(collection[0].activation_at);
+    const releases=[];
+    for(const r of rows){
+     const available=Number(r.capacity)-Number(r.reserved)-Number(r.confirmed);
+     if(!Number.isSafeInteger(available)||available<0)throw Error('STREET_PHARAOHS_LEDGER_INVALID');
+     if(!collectionActive||r.releaseStatus!=='active'||r.releaseEnabled!==true
+      ||!activeDate(r.releaseActivation)
+      ||(r.releaseDeactivation!=null&&new Date(r.releaseDeactivation).getTime()<=nowMs)
+      ||r.albumScope!=='all'||available===0)continue;
+     releases.push({releaseId:r.releaseId,rarityTier:r.rarityTier,available});
+    }
+    return {schemaVersion:'macro.street-pharaohs.inventory.v1',
+      collectionCode:'STREET-PHARAOHS',active:collectionActive,
+      releases,inventoryChanged:false,distributionAuthorized:false};
+   });
+  },
   async readVerifiedMicro({registrationId}={}){
    if(typeof registrationId!=='string'||!registrationId.trim())throw Error('REGISTRATION_REQUIRED');
    return read(async db=>{
