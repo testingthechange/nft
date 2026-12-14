@@ -2,7 +2,7 @@ import {randomInt} from 'node:crypto';
 import {tiers} from './macroEditionOne.mjs';
 const validTiers=new Set(tiers.map(t=>t.rarity));
 export function simulateMacroSelection({snapshot,rarityTier,draw=randomInt}={}){
- if(snapshot?.schemaVersion!=='macro.eligible-inventory.v1'||snapshot.editionCode!=='GLOBAL-MACRO-I'||snapshot.reservationAuthorized!==false||snapshot.inventoryChanged!==false||!Array.isArray(snapshot.candidates)||!validTiers.has(rarityTier))throw Error('INVALID_SELECTION_INPUT');
+ if(snapshot?.schemaVersion!=='macro.eligible-inventory.v1'||snapshot.reservationAuthorized!==false||snapshot.inventoryChanged!==false||!Array.isArray(snapshot.candidates)||!validTiers.has(rarityTier))throw Error('INVALID_SELECTION_INPUT');
  const result={schemaVersion:'macro.selection.simulation.v1',rarityTier,selectedReleaseId:null,inventoryChanged:false,reservationAuthorized:false,simulation:true};
  if(snapshot.distributionEnabled!==true)return {...result,status:'distribution_disabled'};
  const ids=new Set();
