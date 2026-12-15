@@ -1,8 +1,9 @@
+import {selectAvailableCollection1Candidate} from './macro/collection1AvailableSelector.mjs';
 import {readCollection1SerialArtwork} from './macro/collection1ArtworkStorage.mjs';
 import {recordCollection1MacroPrint} from './macro/collection1JournalWriter.mjs';
 
 // Dedicated client; candidate selection belongs to Macro, not Standard.
-export async function confirmStandardMacroRequest(db,{verifiedRegistration,selectCandidate}={}){
+export async function confirmStandardMacroRequest(db,{verifiedRegistration,selectCandidate=selectAvailableCollection1Candidate}={}){
  const r=verifiedRegistration?.record;
  if(verifiedRegistration?.verified!==true||!r||![r.registration_id,r.album_id,r.album_copy_number].every(v=>typeof v==='string'&&v.length)||typeof selectCandidate!=='function')throw Error('STANDARD_REQUEST_INVALID');
  const identity={registrationId:r.registration_id,albumId:r.album_id,copyNumber:r.album_copy_number};
