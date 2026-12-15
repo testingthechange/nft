@@ -75,6 +75,7 @@ export async function buildFirstBetaMetadata({env=process.env,fetcher=fetch,regi
    })
  }):null;
  const permanentMystery=!testPackage&&env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true'?await readStandardPermanentMystery(e,{env}):null;
+ if(!testPackage&&env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true'&&!permanentMystery)throw Error('PERMANENT_MYSTERY_NOT_VERIFIED');
  const mysteryCard=permanentMystery??(!testPackage&&mysteryPreviewRequired(registrationId,env)?await prepareMysteryPreviewMetadata(e,{env}):null);
  return Object.freeze({
    ...(testPackage?{testPackage}:{}),
