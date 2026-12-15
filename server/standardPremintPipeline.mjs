@@ -1,0 +1,25 @@
+import {readVerifiedBetaRegistration} from './pipeline1BetaNftRegistrationEvidence.mjs';
+import {confirmStandardMacroRequest} from './standardConfirmedMacroRequest.mjs';
+import {registerStandardAssembly} from './standardAssemblyOrchestration.mjs';
+
+// Dedicated NFT client. No mint or delivery authorization.
+export async function runStandardPremintPipeline(db,{registrationId,env=process.env}={}){
+ if(env.AJINE_STANDARD_PREMINT_ENABLED!=='true'||env.AJINE_ALBUM_STANDARD_MINT_ENABLED!=='false'||env.AJINE_AMOY_MINT_ENABLED!=='false')throw Error('STANDARD_PREMINT_DISABLED');
+ const e=await readVerifiedBetaRegistration({registrationId,env});
+ if(e.verified!==true||e.registrationVerified!==true||e.paymentRecordMatched!==true||e.ownershipVerified!==true||String(e.registrationId)!==String(registrationId))throw Error('STANDARD_EVIDENCE_REQUIRED');
+ const record={registration_id:String(e.registrationId),album_id:e.albumId,album_copy_number:e.copyNumber,registered_owner_id:e.registeredOwnerId,purchase_transaction_id:e.purchaseTransactionId,registration_date:e.registrationDate};
+ const fields=Object.keys(record),values=Object.values(record);
+ await db.query('BEGIN');
+ try{
+ await db.query('LOCK TABLE public."Abum_Registration" IN SHARE ROW EXCLUSIVE MODE');
+ const rows=(await db.query('SELECT * FROM public."Abum_Registration" WHERE registration_id=$1',[record.registration_id])).rows;
+ if(rows.length>1)throw Error('STANDARD_REGISTRATION_DUPLICATE');
+ if(!rows.length)await db.query('INSERT INTO public."Abum_Registration" ('+fields.join(',')+',registration_status) VALUES ('+values.map((_,i)=>'$'+(i+1)).join(',')+",'verified')",values);
+ const check=(await db.query('SELECT * FROM public."Abum_Registration" WHERE registration_id=$1',[record.registration_id])).rows;
+ if(check.length!==1||check[0].registration_status!=='verified'||fields.some(k=>k==='registration_date'?Date.parse(check[0][k])!==Date.parse(record[k]):String(check[0][k])!==String(record[k])))throw Error('STANDARD_REGISTRATION_READBACK_FAILED');
+ await db.query('COMMIT');
+ }catch(e){await db.query('ROLLBACK');throw e;}
+ const verifiedRegistration={verified:true,record};
+ const confirmedAssignment=await confirmStandardMacroRequest(db,{verifiedRegistration});
+ return registerStandardAssembly(db,{verifiedRegistration,confirmedAssignment});
+}

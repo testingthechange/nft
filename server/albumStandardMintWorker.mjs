@@ -1,19 +1,21 @@
+import {runStandardPremintPipeline} from './standardPremintPipeline.mjs';
 import pg from 'pg';
 import {gatherTestStandardPackage} from './gatherTestStandardPackage.mjs';
 import {enqueueMacroMintHandoff} from './macroMintHandoff.mjs';
 import {executeStandardMint} from './albumStandardMintExecution.mjs';
 export function startAlbumStandardMintWorker(env=process.env){
  const ping=env.AJINE_STANDARD_GATHERING_PING==='true';
+ const premint=!ping&&env.AJINE_STANDARD_PREMINT_ENABLED==='true'&&env.AJINE_STANDARD_PREMINT_REGISTRATION_ID?.match(/^[1-9][0-9]*$/)&&BigInt(env.AJINE_STANDARD_PREMINT_REGISTRATION_ID)>34n&&env.AJINE_ALBUM_STANDARD_MINT_ENABLED==='false'&&env.AJINE_AMOY_MINT_ENABLED==='false'&&env.AJINE_BETA_MINT_ENDPOINT_ENABLED==='false'&&env.AJINE_ALBUM_ARENA_MINT_ENABLED==='false';
  if(!/^[1-9][0-9]*$/.test(env.AJINE_ALBUM_STANDARD_MINT_MIN_REGISTRATION_ID??'')||BigInt(env.AJINE_ALBUM_STANDARD_MINT_MIN_REGISTRATION_ID)<33n||!env.AJINE_COMMERCIAL_READONLY_DATABASE_URL||!env.AJINE_CAMPAIGN_DATABASE_URL)return;
  if(ping){
   if(env.AJINE_AMOY_MINT_ENABLED!=='false'||env.AJINE_BETA_MINT_ENDPOINT_ENABLED!=='false'||env.AJINE_ALBUM_STANDARD_MINT_ENABLED!=='false'||env.AJINE_ALBUM_ARENA_MINT_ENABLED!=='false'||! /^[1-9][0-9]*$/.test(env.AJINE_STANDARD_GATHERING_PING_REGISTRATION_ID??''))return;
- }else {
+ }else if(!premint){
   // Legacy mint-first path is held until the pre-mint Standard pipeline is connected.
   console.info('STANDARD_MINT_HELD_PREMINT_PIPELINE_REQUIRED');
   return;
  }
  /* Legacy activation conditions retained below for reference only. */
- if(!ping && (env.AJINE_ALBUM_STANDARD_MINT_ENABLED!=='true'||env.AJINE_BETA_MINT_ENDPOINT_ENABLED!=='true'||env.AJINE_AMOY_MINT_ENABLED!=='true'||env.AJINE_BETA_MINT_DELIVERY_READY!=='true'))return;
+ if(!ping && !premint && (env.AJINE_ALBUM_STANDARD_MINT_ENABLED!=='true'||env.AJINE_BETA_MINT_ENDPOINT_ENABLED!=='true'||env.AJINE_AMOY_MINT_ENABLED!=='true'||env.AJINE_BETA_MINT_DELIVERY_READY!=='true'))return;
  let busy=false;
  async function tick(){
  if(busy)return;
@@ -32,6 +34,12 @@ export function startAlbumStandardMintWorker(env=process.env){
  await source.query('ROLLBACK');
  for(const row of rows){
  if(env.AJINE_STANDARD_GATHERING_PING==='true'&&row.id!==env.AJINE_STANDARD_GATHERING_PING_REGISTRATION_ID)continue;
+ if(premint){
+  if(row.id!==env.AJINE_STANDARD_PREMINT_REGISTRATION_ID)continue;
+  const result=await runStandardPremintPipeline(db,{registrationId:row.id,env});
+  console.info('STANDARD_PREMINT',JSON.stringify({registrationId:row.id,registryVerified:result.registryVerified,mintAuthorized:false}));
+  break;
+ }
  const existing=await db.query('SELECT status FROM ajine_private.album_arena_mint_attempts WHERE registration_id=$1',[row.id]);
  if(existing.rows.length){
   if(env.AJINE_STANDARD_GATHERING_PING==='true')continue;
