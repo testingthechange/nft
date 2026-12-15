@@ -1,0 +1,20 @@
+import {createBlock1Collection1Source} from '../server/macro/block1Collection1Source.mjs';
+import {createCollection1MacroGenerator} from '../server/macro/block1Collection1Generator.mjs';
+import {prepareTestCollection1Cards} from '../server/macro/testCollection1Artwork.mjs';
+import {createStandardGatheringMacroBridge} from '../server/standardGatheringMacroBridge.mjs';
+if(process.argv.length!==2)throw Error('TEST_ONLY_NO_ARGUMENTS');
+const snapshot=await createBlock1Collection1Source()();
+const cards=await prepareTestCollection1Cards({snapshot});
+const select=createCollection1MacroGenerator({readCollection1Ranges:async()=>snapshot});
+let requests=0,selected;
+const bridge=createStandardGatheringMacroBridge({requestMacro:async po=>{
+ if(po.quantity!==1||++requests!==1)throw Error('TEST_PO_INVALID');
+ selected=await select();
+ const card=cards.find(c=>c.releaseCode===selected.releaseCode&&c.characterCode===selected.characterCode);
+ if(!card||card.rarityTier!==selected.rarityTier)throw Error('TEST_CARD_NOT_FOUND');
+ return {confirmed:true,registrationId:po.registrationId,albumId:po.albumId,copyNumber:po.copyNumber,assignmentRef:'TEST-ONLY-'+selected.cardSerialId,releaseId:selected.releaseCode,characterCode:selected.characterCode,rarityTier:selected.rarityTier,frontArtwork:card.pair.frontArtwork,backArtwork:card.pair.backArtwork};
+}});
+const result=await bridge({verifiedRegistration:{verified:true,record:{registration_id:'TEST-ONLY-1',album_id:'TEST-ONLY-ALBUM',album_copy_number:'TEST-ONLY-COPY-1'}}});
+const fields=result.board.groups.macroMystery;
+if(!result.readyForDownstreamValidation||fields.frontArtwork?.status!=='ready'||fields.backArtwork?.status!=='ready')throw Error('TEST_GATHERING_INCOMPLETE');
+console.log(JSON.stringify({testOnly:true,requested:requests,returned:1,serial:'TEST-ONLY-'+selected.cardSerialId,characterCode:selected.characterCode,copyNumber:result.copyNumber,mysteryArtworkReady:true,fullNftPackageVerified:false,inventoryChanged:false,nftPushed:false},null,2));
