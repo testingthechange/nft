@@ -63,8 +63,19 @@ export async function buildFirstBetaMetadata({env=process.env,fetcher=fetch,regi
     !/^ALBUM-BETA-share_[0-9]+$/.test(e.albumId??'')||!/^COPY-BETA-[1-9][0-9]*$/.test(e.copyNumber??''))
    throw Error('BETA_REGISTRATION_NOT_VERIFIED');
  const manifest=await readVerifiedBlockRadiusManifest({fetcher,env,shareId:e.albumId.slice('ALBUM-BETA-'.length)});
- const mysteryCard=mysteryPreviewRequired(registrationId,env)?await prepareMysteryPreviewMetadata(e,{env}):null;
+ const testPackage=registrationId==='35'&&e.albumId==='ALBUM-BETA-share_568240'&&e.copyNumber==='COPY-BETA-2'?Object.freeze({
+   schemaVersion:'ajine.standard-test-package.v1',testOnly:true,
+   serial:'TEST-ONLY-STREET-PHARAOHS-GLOBAL-MACRO-I-SLOT-12-005220070',
+   artwork:Object.freeze({
+    albumFront:'e119dfffe87e1c9651dcc789522c11c8d1bbe1b747888df46c066494959ee1cf',
+    albumBack:'b3cbfb532982b83c09826cfda7bfa01524f80ee9b06c97664835734f8bb8b54a',
+    mysteryFront:'0ad6c464a7e496b9cdf7da35da265ff5351610ebde705353f9fd304a7f8063c1',
+    mysteryBack:'b2e548b7787e51a781ff0fe625c70daee5b47bd7116a020f65e15a0d28d7a76b'
+   })
+ }):null;
+ const mysteryCard=!testPackage&&mysteryPreviewRequired(registrationId,env)?await prepareMysteryPreviewMetadata(e,{env}):null;
  return Object.freeze({
+   ...(testPackage?{testPackage}:{}),
    ...(mysteryCard?{mysteryCard}:{}),
    name:manifest.albumTitle+' — Beta Album Copy',
    description:'AJINE Polygon Amoy testnet album copy. Development prototype; not a production NFT.',
