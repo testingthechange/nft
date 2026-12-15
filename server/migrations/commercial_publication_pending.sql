@@ -30,7 +30,8 @@ BEGIN
     IF sid IS NULL
       OR sid !~ '^share_[0-9]+$'
       OR NEW.share_id IS DISTINCT FROM OLD.share_id
-      OR OLD.status_ IS DISTINCT FROM 'holding'
+      OR OLD.status_ IS NULL
+      OR OLD.status_ NOT IN ('holding', 'live')
       OR NEW.status_ IS DISTINCT FROM 'holding'
     THEN
       RAISE EXCEPTION 'PUBLICATION_REPLACEMENT_REQUIRES_REVIEW';
