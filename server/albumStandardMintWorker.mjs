@@ -7,7 +7,13 @@ export function startAlbumStandardMintWorker(env=process.env){
  if(!/^[1-9][0-9]*$/.test(env.AJINE_ALBUM_STANDARD_MINT_MIN_REGISTRATION_ID??'')||BigInt(env.AJINE_ALBUM_STANDARD_MINT_MIN_REGISTRATION_ID)<33n||!env.AJINE_COMMERCIAL_READONLY_DATABASE_URL||!env.AJINE_CAMPAIGN_DATABASE_URL)return;
  if(ping){
   if(env.AJINE_AMOY_MINT_ENABLED!=='false'||env.AJINE_BETA_MINT_ENDPOINT_ENABLED!=='false'||env.AJINE_ALBUM_STANDARD_MINT_ENABLED!=='false'||env.AJINE_ALBUM_ARENA_MINT_ENABLED!=='false'||! /^[1-9][0-9]*$/.test(env.AJINE_STANDARD_GATHERING_PING_REGISTRATION_ID??''))return;
- }else if(env.AJINE_ALBUM_STANDARD_MINT_ENABLED!=='true'||env.AJINE_BETA_MINT_ENDPOINT_ENABLED!=='true'||env.AJINE_AMOY_MINT_ENABLED!=='true'||env.AJINE_BETA_MINT_DELIVERY_READY!=='true')return;
+ }else {
+  // Legacy mint-first path is held until the pre-mint Standard pipeline is connected.
+  console.info('STANDARD_MINT_HELD_PREMINT_PIPELINE_REQUIRED');
+  return;
+ }
+ /* Legacy activation conditions retained below for reference only. */
+ if(!ping && (env.AJINE_ALBUM_STANDARD_MINT_ENABLED!=='true'||env.AJINE_BETA_MINT_ENDPOINT_ENABLED!=='true'||env.AJINE_AMOY_MINT_ENABLED!=='true'||env.AJINE_BETA_MINT_DELIVERY_READY!=='true'))return;
  let busy=false;
  async function tick(){
  if(busy)return;
