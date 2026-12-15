@@ -1,6 +1,5 @@
 import pg from 'pg';
-import {readCommercialPreprintRegistration} from './nftCommercialPreprintEvidence.mjs';
-import {createStandardGatheringMacroBridge} from './standardGatheringMacroBridge.mjs';
+import {gatherTestStandardPackage} from './gatherTestStandardPackage.mjs';
 import {enqueueMacroMintHandoff} from './macroMintHandoff.mjs';
 import {executeStandardMint} from './albumStandardMintExecution.mjs';
 export function startAlbumStandardMintWorker(env=process.env){
@@ -41,12 +40,12 @@ export function startAlbumStandardMintWorker(env=process.env){
  }
  if(env.AJINE_STANDARD_GATHERING_PING==='true'){
   if(row.id!==env.AJINE_STANDARD_GATHERING_PING_REGISTRATION_ID)continue;
-  const e=await readCommercialPreprintRegistration(row.id,{env});
-  if(e.registrationVerified!==true||e.paymentRecordMatched!==true||e.ownershipVerified!==true||e.registrationId!==row.id)throw Error('PING_REGISTRATION_NOT_VERIFIED');
-  const bridge=createStandardGatheringMacroBridge({requestMacro:async po=>({confirmed:true,registrationId:po.registrationId,albumId:po.albumId,copyNumber:po.copyNumber,assignmentRef:'TEST-ONLY-'+po.registrationId,releaseId:'TEST-ONLY',characterCode:'TEST-ONLY',rarityTier:'Common',frontArtwork:'TEST-ONLY-FRONT',backArtwork:'TEST-ONLY-BACK'})});
-  const preview=await bridge({verifiedRegistration:{verified:true,record:{registration_id:e.registrationId,album_id:e.albumId,album_copy_number:e.copyNumber}}});
-  await db.query("INSERT INTO ajine_private.standard_gathering_ping_receipts(registration_id,copy_number,assignment_ref) VALUES ($1,$2,$3) ON CONFLICT (registration_id) DO NOTHING",[row.id,e.copyNumber,preview.board.groups.macroMystery.assignmentRef.value]);
-  console.info('STANDARD_GATHERING_PING',JSON.stringify({registrationId:row.id,copyNumber:e.copyNumber,assignmentRef:preview.board.groups.macroMystery.assignmentRef.value,packagePreviewReady:preview.readyForDownstreamValidation,testOnly:true,mintAuthorized:false,nftPushed:false}));
+  const receipt=await db.query('SELECT registration_id FROM ajine_private.standard_gathering_ping_receipts WHERE registration_id=$1',[row.id]);
+  if(receipt.rows.length)break;
+  const preview=await gatherTestStandardPackage(row.id,{env});
+  if(preview.fullNftPackageVerified!==true||preview.testOnly!==true||preview.mintAuthorized!==false||preview.nftPushed!==false||preview.inventoryChanged!==false||preview.registrationId!==row.id)throw Error('PING_PACKAGE_NOT_VERIFIED');
+  await db.query("INSERT INTO ajine_private.standard_gathering_ping_receipts(registration_id,copy_number,assignment_ref) VALUES ($1,$2,$3) ON CONFLICT (registration_id) DO NOTHING",[row.id,preview.copyNumber,preview.serial]);
+  console.info('STANDARD_GATHERING_PING',JSON.stringify({registrationId:row.id,copyNumber:preview.copyNumber,assignmentRef:preview.serial,packagePreviewReady:true,testOnly:true,mintAuthorized:false,nftPushed:false}));
   break;
  }
  const result=await executeStandardMint(db,{registrationId:row.id,env});
