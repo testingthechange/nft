@@ -4,13 +4,13 @@ import {mysteryPreviewRequired,prepareMysteryPreviewMetadata} from './mysteryPre
 // No operator-provided artwork copy and no metadata mutation.
 import {readCommercialPreprintRegistration} from './nftCommercialPreprintEvidence.mjs';
 import pg from 'pg';
-async function verifyStandardRelease(shareId,env){
+export async function verifyStandardRelease(shareId,env){
  if(!env.AJINE_COMMERCIAL_READONLY_DATABASE_URL)throw Error('STANDARD_RELEASE_READBACK_UNAVAILABLE');
  const db=new pg.Client({connectionString:env.AJINE_COMMERCIAL_READONLY_DATABASE_URL,connectionTimeoutMillis:5000,statement_timeout:7000});
  await db.connect();
  try{await db.query('BEGIN READ ONLY');if((await db.query('SELECT current_database() AS name')).rows[0]?.name!=='directus_h9v5')throw Error('DATABASE_IDENTITY_MISMATCH');
  const {rows}=await db.query('SELECT release_type FROM public.player_manifests WHERE share_id=$1 ORDER BY id DESC LIMIT 1',[shareId]);
- if(rows[0]?.release_type!=='standard')throw Error('STANDARD_RELEASE_NOT_CONFIRMED');
+ return rows[0]?.release_type==='standard';
  }finally{await db.end();}
 }
 const PUBLISHED='https://smartb5ajine.onrender.com/api/manifests/';
@@ -42,7 +42,7 @@ export async function readVerifiedBlockRadiusManifest({fetcher=fetch,env=process
  const record=object(payload?.data?.shareId?payload.data:payload);
  if(record.shareId!==shareId||!tracks(record.tracks).length||!record.publishId||!record.publishedAt)
    throw Error('BETA_PUBLISHED_MANIFEST_NOT_FOUND');
- if(!allowedShares.has(shareId))await verifyStandardRelease(shareId,env);
+ if(!allowedShares.has(shareId)&&!await verifyStandardRelease(shareId,env))throw Error('STANDARD_RELEASE_NOT_CONFIRMED');
  const album=object(record.album);
  const nested=object(object(record.manifest_json||record.manifestJson||record.manifest).album);
  const meta=object(album.meta);
@@ -74,8 +74,9 @@ export async function buildFirstBetaMetadata({env=process.env,fetcher=fetch,regi
     mysteryBack:'b2e548b7787e51a781ff0fe625c70daee5b47bd7116a020f65e15a0d28d7a76b'
    })
  }):null;
- const permanentMystery=!testPackage&&env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true'?await readStandardPermanentMystery(e,{env}):null;
- if(!testPackage&&env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true'&&!permanentMystery)throw Error('PERMANENT_MYSTERY_NOT_VERIFIED');
+ const permanentMode=!testPackage&&env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true'&&await verifyStandardRelease(manifest.shareId,env);
+ const permanentMystery=permanentMode?await readStandardPermanentMystery(e,{env}):null;
+ if(permanentMode&&!permanentMystery)throw Error('PERMANENT_MYSTERY_NOT_VERIFIED');
  const mysteryCard=permanentMystery??(!testPackage&&mysteryPreviewRequired(registrationId,env)?await prepareMysteryPreviewMetadata(e,{env}):null);
  return Object.freeze({
    ...(testPackage?{testPackage}:{}),
