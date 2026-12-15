@@ -1,4 +1,4 @@
-import {runStandardPremintPipeline} from './standardPremintPipeline.mjs';
+import {runStandardPremintPipeline,receiveStandardRegistration} from './standardPremintPipeline.mjs';
 import pg from 'pg';
 import {gatherTestStandardPackage} from './gatherTestStandardPackage.mjs';
 import {enqueueMacroMintHandoff} from './macroMintHandoff.mjs';
@@ -28,6 +28,14 @@ export function startAlbumStandardMintWorker(env=process.env){
  if((await source.query('SELECT current_database() AS name')).rows[0]?.name!=='directus_h9v5')throw Error('COMMERCIAL_DB_MISMATCH');
  const {rows}=await source.query("SELECT r.id::text AS id FROM public.ajine_sandbox_registrations r WHERE r.id >= $1 AND r.arena_slot_number=0 AND (SELECT p.release_type FROM public.player_manifests p WHERE p.share_id=r.share_id ORDER BY p.id DESC LIMIT 1)='standard' ORDER BY r.id",[env.AJINE_ALBUM_STANDARD_MINT_MIN_REGISTRATION_ID]);
  await source.query('ROLLBACK');
+ if(!ping&&!premint&&env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true'){
+  for(const row of rows){
+   try{
+    const received=await receiveStandardRegistration(db,{registrationId:row.id,env});
+    console.info('STANDARD_REGISTRATION_RECEIVED',JSON.stringify({registrationId:received.record.registration_id,copyNumber:received.record.album_copy_number}));
+   }catch(error){console.warn('STANDARD_REGISTRATION_HELD',JSON.stringify({registrationId:row.id,code:/^[A-Z][A-Z0-9_]{2,100}$/.test(String(error?.message))?error.message:'UNCLASSIFIED'}));}
+  }
+ }
  for(const row of rows){
  if(env.AJINE_STANDARD_GATHERING_PING==='true'&&row.id!==env.AJINE_STANDARD_GATHERING_PING_REGISTRATION_ID)continue;
  if(premint){
