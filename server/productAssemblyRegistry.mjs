@@ -1,0 +1,23 @@
+import {assembleProductArtwork} from './productAssemblyBoard.mjs';
+// Caller owns transaction. Existing preview rows are preserved unless identity matches.
+export async function storeProductAssembly(db,{board,readArtwork}={}){
+ const a=await assembleProductArtwork(db,{board,readArtwork});
+ const m=a.mystery;
+ if(![m.pairSha256,m.frontSha256,m.backSha256].every(v=>/^[a-f0-9]{64}$/.test(v??'')))throw Error('ASSEMBLY_HASH_INVALID');
+ await db.query("SELECT pg_advisory_xact_lock(hashtext($1))",['assembly:'+a.registrationId]);
+ const reg=(await db.query('SELECT album_id,album_copy_number FROM public."Abum_Registration" WHERE registration_id=$1 AND registration_status=$2',[a.registrationId,'verified'])).rows;
+ if(reg.length!==1||reg[0].album_id!==a.albumId||reg[0].album_copy_number!==a.copyNumber)throw Error('ASSEMBLY_REGISTRATION_MISMATCH');
+ const values=[a.registrationId,a.albumId,a.copyNumber,m.characterCode,m.assignmentRef,m.releaseId,m.rarityTier,m.pairSha256,m.frontSha256,m.backSha256];
+ const fields=['registration_id','album_id','copy_number','character_code','assignment_ref','release_code','rarity_tier','artwork_pair_sha256','front_sha256','back_sha256'];
+ const prior=(await db.query('SELECT * FROM public."Mystery_Card_Preview_Registry" WHERE registration_id=$1 FOR UPDATE',[a.registrationId])).rows;
+ if(prior.length>1)throw Error('ASSEMBLY_DUPLICATE_REGISTRY');
+ if(prior.length){
+  const p=prior[0];
+  if(!fields.every((k,i)=>p[k]===values[i])||p.assembly_status!=='verified')throw Error('ASSEMBLY_EXISTING_RECORD_CONFLICT');
+ }else{
+  await db.query('INSERT INTO public."Mystery_Card_Preview_Registry" (id,'+fields.join(',')+',assembly_status) VALUES (gen_random_uuid(),'+values.map((_,i)=>'$'+(i+1)).join(',')+",'verified')",values);
+ }
+ const rows=(await db.query('SELECT * FROM public."Mystery_Card_Preview_Registry" WHERE registration_id=$1',[a.registrationId])).rows;
+ if(rows.length!==1||!fields.every((k,i)=>rows[0][k]===values[i])||rows[0].assembly_status!=='verified')throw Error('ASSEMBLY_REGISTRY_READBACK_FAILED');
+ return {registrationId:a.registrationId,assignmentRef:m.assignmentRef,registryVerified:true,inventoryChanged:false,deliveryAuthorized:false};
+}
