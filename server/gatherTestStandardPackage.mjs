@@ -1,3 +1,4 @@
+import pg from 'pg';
 import {deliverStandardTestArtifact} from './standardTestArtifactDelivery.mjs';
 import {queueAlbumBackRegistration} from './albumBackAutomation.mjs';
 import {createHash} from 'node:crypto';
@@ -47,12 +48,17 @@ const real=env.AJINE_STANDARD_REAL_COMMON_TEST==='true';
 if(real&&(env.AJINE_STANDARD_GATHERING_PING!=='true'||env.AJINE_STANDARD_GATHERING_PING_REGISTRATION_ID!==id||Number(id)<=34||['AJINE_AMOY_MINT_ENABLED','AJINE_BETA_MINT_ENDPOINT_ENABLED','AJINE_ALBUM_STANDARD_MINT_ENABLED','AJINE_ALBUM_ARENA_MINT_ENABLED'].some(k=>env[k]!=='false')))throw Error('REAL_COMMON_TEST_GUARD');
 const common=snapshot.releases.filter(r=>r.rarityTier==='Common'&&['AJINE-11','AJINE-12'].includes(r.characterCode));
 if(real&&common.length!==2)throw Error('COMMON_TEST_RELEASES_REQUIRED');
-const cards=real?await Promise.all(common.map(async r=>({...r,...await readCollection1ArtworkPair({characterCode:r.characterCode,token:env.AJINE_DIRECTUS_TOKEN,includeBytes:true})}))):await prepareTestCollection1Cards({snapshot,token:env.AJINE_DIRECTUS_TOKEN});
+let saved=null;
+if(real){
+ const db=new pg.Client({connectionString:env.AJINE_CAMPAIGN_DATABASE_URL});
+ try{await db.connect();if((await db.query('SELECT current_database() AS name')).rows[0]?.name!=='ajine_nft_postgres')throw Error('NFT_DATABASE_MISMATCH');const rows=(await db.query('SELECT * FROM ajine_private.test_mystery_artwork_snapshots WHERE registration_id=$1',[id])).rows;if(rows.length>1)throw Error('TEST_SNAPSHOT_AMBIGUOUS');saved=rows[0]??null;}finally{await db.end();}
+}
+const cards=saved?[{...common.find(r=>r.characterCode===saved.character_code),pair:saved.pair_data,frontBytes:saved.front_bytes,backBytes:saved.back_bytes}]:real?await Promise.all(common.map(async r=>({...r,...await readCollection1ArtworkPair({characterCode:r.characterCode,token:env.AJINE_DIRECTUS_TOKEN,includeBytes:true})}))):await prepareTestCollection1Cards({snapshot,token:env.AJINE_DIRECTUS_TOKEN});
 const select=createCollection1MacroGenerator({readCollection1Ranges:async()=>snapshot});
 let selected,card;
 const bridge=createStandardGatheringMacroBridge({requestMacro:async po=>{
  if(po.quantity!==1||selected)throw Error('TEST_PO_INVALID');
- if(real){const r=common[randomInt(common.length)];selected={...r,cardSerialId:r.serialPrefix+'-'+String(r.firstSequence+randomInt(r.totalCount)).padStart(9,'0')};}else selected=await select();
+ if(saved){const r=common.find(r=>r.characterCode===saved.character_code);if(!r||!saved.assignment_ref.startsWith('TEST-ONLY-'+r.serialPrefix+'-')||saved.pair_data?.pairSha256!==saved.pair_sha256)throw Error('TEST_SNAPSHOT_IDENTITY_INVALID');selected={...r,cardSerialId:saved.assignment_ref.slice('TEST-ONLY-'.length)};}else if(real){const r=common[randomInt(common.length)];selected={...r,cardSerialId:r.serialPrefix+'-'+String(r.firstSequence+randomInt(r.totalCount)).padStart(9,'0')};}else selected=await select();
  card=cards.find(c=>c.releaseCode===selected.releaseCode&&c.characterCode===selected.characterCode&&c.rarityTier===selected.rarityTier);
  if(!card)throw Error('TEST_CARD_NOT_FOUND');
  return {confirmed:true,...identity,assignmentRef:'TEST-ONLY-'+selected.cardSerialId,releaseId:selected.releaseCode,characterCode:selected.characterCode,rarityTier:selected.rarityTier,frontArtwork:card.pair.frontArtwork,backArtwork:card.pair.backArtwork};
