@@ -9,7 +9,7 @@ export async function readCollection1ArtworkPair({characterCode,token=process.en
   if(!r.ok)throw Error('COLLECTION1_DIRECTUS_ARTWORK_READ_FAILED');
   return r;
  };
- const q=new URLSearchParams({fields:'character_code,character_name,description,artwork,master_collection.collection_code','filter[character_code][_eq]':characterCode,'filter[master_collection][collection_code][_eq]':'STREET-PHARAOHS',limit:'2'});
+ const q=new URLSearchParams({fields:'character_code,character_name,description,artwork,custom_back_artwork,master_collection.collection_code','filter[character_code][_eq]':characterCode,'filter[master_collection][collection_code][_eq]':'STREET-PHARAOHS',limit:'2'});
  const rows=(await (await get('/items/AJINE_Characters?'+q)).json()).data;
  if(!Array.isArray(rows)||rows.length!==1||rows[0].character_code!==characterCode||rows[0].master_collection?.collection_code!=='STREET-PHARAOHS')throw Error('COLLECTION1_CHARACTER_NOT_EXACT');
  const c=rows[0];
@@ -22,7 +22,8 @@ export async function readCollection1ArtworkPair({characterCode,token=process.en
   return {ref:'directus-file:'+id,sha:createHash('sha256').update(bytes).digest('hex')};
  };
  const front=await readAsset(c.artwork);
- const back=customBackFileId===null?null:await readAsset(customBackFileId);
+ const backId=c.custom_back_artwork??customBackFileId;
+ const back=backId===null?null:await readAsset(backId);
  const artworkVersion=createHash('sha256').update(JSON.stringify([characterCode,c.character_name,c.description,front.sha,back?.sha??'generated-v1'])).digest('hex');
  return pairCollection1Artwork({collectionCode:'STREET-PHARAOHS',characterCode,characterName:c.character_name,description:c.description,frontArtwork:front.ref,frontSha256:front.sha,customBackArtwork:back?.ref,customBackSha256:back?.sha,artworkVersion});
 }
