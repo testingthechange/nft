@@ -1,3 +1,4 @@
+import {deliverStandardTestArtifact} from './standardTestArtifactDelivery.mjs';
 import {queueAlbumBackRegistration} from './albumBackAutomation.mjs';
 import {createHash} from 'node:crypto';
 import {readCommercialPreprintRegistration} from './nftCommercialPreprintEvidence.mjs';
@@ -60,5 +61,6 @@ const result=await bridge({verifiedRegistration});
 if(!result.readyForDownstreamValidation)throw Error('GATHERING_NOT_READY');
 const fields=result.board.groups.macroMystery;
 const packageResult=verifyTestFourArtworkPackage({identity,album:{...identity,front:{bytes,sha256:hash(bytes)},back:{bytes:Buffer.from(back.back_artwork),sha256:back.artwork_sha256}},mystery:{...result.board.identity,testOnly:true,serial:fields.assignmentRef.value,front:{bytes:real?card.frontBytes:Buffer.from(fields.frontArtwork.value),sha256:card.pair.frontSha256},back:{bytes:real?card.backBytes:Buffer.from(fields.backArtwork.value),sha256:card.pair.backSha256}}});
-return {...packageResult,requested:1,returned:1,temporaryMysteryFront:!real};
+if(real){await deliverStandardTestArtifact({identity,serial:fields.assignmentRef.value,card,env});}
+return {...packageResult,requested:1,returned:1,temporaryMysteryFront:!real,delivered:real};
 }
