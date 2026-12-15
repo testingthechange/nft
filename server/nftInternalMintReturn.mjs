@@ -1,3 +1,4 @@
+import {readStandardPermanentMystery} from './standardPermanentMysteryMetadata.mjs';
 import {gatherRegisteredMysteryPreview} from './mysteryCardPreviewRegistry.mjs';
 import {deliverMysteryPreview} from './mysteryPreviewReturn.mjs';
 import {mysteryPreviewRequired,prepareMysteryPreviewMetadata} from './mysteryPreviewMetadata.mjs';
@@ -22,14 +23,17 @@ export async function prepareInternalMintReturn({verifiedRegistration,purchase,o
     commercial.verified!==true)
    throw Error('PREPRINT_COMMERCIAL_REGISTRATION_MISMATCH');
  // Read and verify operator-allowlisted HTTPS or immutable IPFS metadata independently.
- const expectedMystery=mysteryPreviewRequired(commercial.registrationId)?await prepareMysteryPreviewMetadata(commercial):null;
+ const permanentMode=process.env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true';
+ const permanentMystery=permanentMode?await readStandardPermanentMystery(commercial):null;
+ if(permanentMode&&!permanentMystery)throw Error('PERMANENT_MYSTERY_NOT_VERIFIED');
+ const expectedMystery=permanentMystery??(mysteryPreviewRequired(commercial.registrationId)?await prepareMysteryPreviewMetadata(commercial):null);
  const metadata=await readVerifiedBetaMetadata({metadataUri,expectedMystery,identity:{
    registrationId:commercial.registrationId,albumId:commercial.albumId,
    copyNumber:commercial.copyNumber
  }});
  const board=buildNftGatheringBoard({verifiedRegistration});
  // Deliver before irreversible mint; receiver is idempotent and display requires minted custody.
- if(expectedMystery){const previewBoard=await gatherRegisteredMysteryPreview({verifiedRegistration});await deliverMysteryPreview(previewBoard);}
+ if(expectedMystery&&!permanentMode){const previewBoard=await gatherRegisteredMysteryPreview({verifiedRegistration});await deliverMysteryPreview(previewBoard);}
  // Until the rarity printers provide authoritative persisted assignments,
  // never reuse caller-supplied evidence booleans to bypass mint admission.
  const trustedEvidence=Object.freeze({
