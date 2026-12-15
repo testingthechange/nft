@@ -17,7 +17,13 @@ export async function storeProductAssembly(db,{board,readArtwork}={}){
  }else{
   await db.query('INSERT INTO public."Mystery_Card_Preview_Registry" (id,'+fields.join(',')+',assembly_status) VALUES (gen_random_uuid(),'+values.map((_,i)=>'$'+(i+1)).join(',')+",'verified')",values);
  }
+ const frontRef=board.groups.macroMystery.frontArtwork.value;
+ const frontId=/^directus-file:([0-9a-f-]{36})$/i.exec(frontRef)?.[1];
+ if(!frontId)throw Error('ASSEMBLY_FRONT_FILE_REQUIRED');
+ const linked=(await db.query('SELECT id::text FROM public.directus_files WHERE id=$1::uuid',[frontId])).rows;
+ if(linked.length!==1||linked[0].id!==frontId)throw Error('ASSEMBLY_FRONT_FILE_MISSING');
+ await db.query('UPDATE public."Mystery_Card_Preview_Registry" SET front_image=$2 WHERE registration_id=$1 AND (front_image IS NULL OR front_image=$2)',[a.registrationId,frontId]);
  const rows=(await db.query('SELECT * FROM public."Mystery_Card_Preview_Registry" WHERE registration_id=$1',[a.registrationId])).rows;
- if(rows.length!==1||!fields.every((k,i)=>rows[0][k]===values[i])||rows[0].assembly_status!=='verified')throw Error('ASSEMBLY_REGISTRY_READBACK_FAILED');
+ if(rows.length!==1||!fields.every((k,i)=>rows[0][k]===values[i])||rows[0].assembly_status!=='verified'||rows[0].front_image!==frontId)throw Error('ASSEMBLY_REGISTRY_READBACK_FAILED');
  return {registrationId:a.registrationId,assignmentRef:m.assignmentRef,registryVerified:true,inventoryChanged:false,deliveryAuthorized:false};
 }
