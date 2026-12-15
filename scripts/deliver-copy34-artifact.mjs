@@ -23,7 +23,7 @@ try{
  const r=rows[0],fh='0ad6c464a7e496b9cdf7da35da265ff5351610ebde705353f9fd304a7f8063c1',bh='b2e548b7787e51a781ff0fe625c70daee5b47bd7116a020f65e15a0d28d7a76b';
  if(r.front_sha256!==fh||r.back_sha256!==bh)throw Error('EXPECTED_HASH_MISMATCH');
  const payload={schemaVersion:'ajine.copy34-artifact.v1',registration_id:'34',album_id:'ALBUM-BETA-share_568240',copy_number:'COPY-BETA-1',artwork_sha256:pair,front:image(r.front_bytes,fh),back:image(r.back_bytes,bh)};
- const owners=(await c.query(`SELECT o.id::text AS id FROM public.ajine_sandbox_registrations s JOIN public.ownership_records o ON o.share_id=s.share_id AND o.clerk_user_id=s.clerk_user_id AND o.copy_number::text=s.copy_number::text WHERE s.id::text='34' AND s.share_id='share_568240' AND s.copy_number::text='1' AND o.ownership_status='beta_registered'`)).rows;
+ const owners=(await c.query(`SELECT o.id::text AS id FROM public.ajine_sandbox_registrations s JOIN public.ownership_records o ON o.share_id=s.share_id AND o.clerk_user_id=s.clerk_user_id AND o.copy_number::text='BETA-'||s.copy_number::text AND o.copy_id='BETA-'||s.id::text WHERE s.id::text='34' AND s.share_id='share_568240' AND s.copy_number::text='1' AND o.ownership_status='beta_registered'`)).rows;
  if(owners.length!==1)throw Error('EXACT_OWNER_REQUIRED');
  const owner=owners[0].id;
  if(apply){
