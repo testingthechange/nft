@@ -39,7 +39,7 @@ export function startAlbumStandardMintWorker(env=process.env){
  const existing=await db.query('SELECT status FROM ajine_private.album_arena_mint_attempts WHERE registration_id=$1',[row.id]);
  if(existing.rows.length){
   if(env.AJINE_STANDARD_GATHERING_PING==='true')continue;
-  if(existing.rows[0].status==='stored' && env.AJINE_MACRO_MINT_HANDOFF_ENABLED==='true'){
+  if(existing.rows[0].status==='stored' && env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED!=='true' && env.AJINE_MACRO_MINT_HANDOFF_ENABLED==='true'){
    const confirmed=await db.query('SELECT album_id,copy_number FROM ajine_private.album_arena_mint_attempts WHERE registration_id=$1 AND status=$2',[row.id,'stored']);
    if(confirmed.rows.length===1){
     try{await enqueueMacroMintHandoff(db,{registrationId:row.id,albumId:confirmed.rows[0].album_id,copyNumber:confirmed.rows[0].copy_number,purchaseMode:'standard',env});}
@@ -58,8 +58,12 @@ export function startAlbumStandardMintWorker(env=process.env){
   console.info('STANDARD_GATHERING_PING',JSON.stringify({registrationId:row.id,copyNumber:preview.copyNumber,assignmentRef:preview.serial,packagePreviewReady:true,testOnly:true,mintAuthorized:false,nftPushed:false}));
   break;
  }
+ if(env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true'){
+  const assembly=await runStandardPremintPipeline(db,{registrationId:row.id,env});
+  if(assembly.registryVerified!==true||assembly.registrationId!==row.id)throw Error('STANDARD_ASSEMBLY_READBACK_REQUIRED');
+ }
  const result=await executeStandardMint(db,{registrationId:row.id,env});
- if(result.status==='stored' && env.AJINE_MACRO_MINT_HANDOFF_ENABLED==='true'){
+ if(result.status==='stored' && env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED!=='true' && env.AJINE_MACRO_MINT_HANDOFF_ENABLED==='true'){
   const confirmed=await db.query('SELECT album_id,copy_number FROM ajine_private.album_arena_mint_attempts WHERE registration_id=$1 AND status=$2',[row.id,'stored']);
   if(confirmed.rows.length===1){
    try{await enqueueMacroMintHandoff(db,{registrationId:row.id,albumId:confirmed.rows[0].album_id,copyNumber:confirmed.rows[0].copy_number,purchaseMode:'standard',env});}

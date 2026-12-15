@@ -17,6 +17,10 @@ export async function prepareStandardMint({registrationId,env=process.env}={}){
  if(e.verified!==true||e.registrationVerified!==true||e.paymentRecordMatched!==true||e.ownershipVerified!==true||e.registrationId!==id||!/^ALBUM-BETA-share_[0-9]+$/.test(e.albumId)||!/^COPY-BETA-[1-9][0-9]*$/.test(e.copyNumber))throw Error('STANDARD_MINT_EVIDENCE_INVALID');
  const metadata=await buildFirstBetaMetadata({registrationId:id,env,readRegistration:async()=>e});
  if(metadata.registrationId!==id||metadata.albumId!==e.albumId||metadata.copyNumber!==e.copyNumber)throw Error('STANDARD_METADATA_MISMATCH');
+ if(env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true'&&id!=='35'){
+ const m=metadata.mysteryCard;
+ if(m?.schemaVersion!=='ajine.permanent-mystery.v1'||m.assigned!==true||m.finalized!==true||!m.serial||!m.characterCode||!m.releaseCode||!m.rarity||![m.pairSha256,m.frontSha256,m.backSha256].every(v=>/^[a-f0-9]{64}$/.test(v??'')))throw Error('STANDARD_POLYGON_MYSTERY_REQUIRED');
+ }
  if(env.AJINE_AMOY_NFT_CONTRACT?.toLowerCase()!=='0xa8d7598d2be127727f15667f4f5b4773ff1ec361')throw Error('BURNABLE_CONTRACT_REQUIRED');
  const provider=new JsonRpcProvider(env.POLYGON_AMOY_RPC_URL);
  try{

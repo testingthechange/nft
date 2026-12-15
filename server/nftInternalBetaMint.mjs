@@ -8,6 +8,7 @@ const abi=[
  'function tokenIdForCopy(string,string) view returns (uint256)',
  'function copyKeyOfToken(uint256) view returns (bytes32)',
  'function ownerOf(uint256) view returns (address)',
+ 'function tokenURI(uint256) view returns (string)',
  'function mintBetaCopy(address,string,string,string) returns (uint256)',
  'event BetaAlbumCopyMinted(bytes32 indexed copyKey,uint256 indexed tokenId,address indexed recipient)'
 ];
@@ -52,6 +53,7 @@ export async function executeInternalBetaMint({board,rules,metadataUri,authoriza
  if(token<=0n||event.args.copyKey!==key||getAddress(event.args.recipient)!==custody||
  await contract.tokenIdForCopy(frame.albumId,frame.copyNumber)!==token||
  await contract.copyKeyOfToken(token)!==key||getAddress(await contract.ownerOf(token))!==custody) throw Error('MINT_PROOF_MISMATCH');
+ if(await contract.tokenURI(token)!==metadataUri)throw Error('MINT_METADATA_URI_MISMATCH_RECONCILE');
  return Object.freeze({verified:true,chainId:80002,registrationId:frame.registrationId,albumId:frame.albumId,copyNumber:frame.copyNumber,contractAddress:address,tokenId:token.toString(),transactionHash:receipt.hash,verifiedWallet:custody});
  } finally {provider.destroy();}
 }
