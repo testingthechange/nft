@@ -7,6 +7,8 @@ import {readAlbumBackManifest} from './albumBackManifestProjection.mjs';
 import {createBlock1Collection1Source} from './macro/block1Collection1Source.mjs';
 import {createCollection1MacroGenerator} from './macro/block1Collection1Generator.mjs';
 import {prepareTestCollection1Cards} from './macro/testCollection1Artwork.mjs';
+import {readCollection1ArtworkPair} from './macro/collection1DirectusArtwork.mjs';
+import {randomInt} from 'node:crypto';
 import {createStandardGatheringMacroBridge} from './standardGatheringMacroBridge.mjs';
 import {verifyTestFourArtworkPackage} from './testFourArtworkPackage.mjs';
 export async function gatherTestStandardPackage(id,{env=process.env}={}){
@@ -40,12 +42,16 @@ const bytes=Buffer.from(await image.arrayBuffer());
 if(!bytes.length||bytes.length>20000000)throw Error('ALBUM_FRONT_SIZE_INVALID');
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const snapshot=await createBlock1Collection1Source()();
-const cards=await prepareTestCollection1Cards({snapshot,token:env.AJINE_DIRECTUS_TOKEN});
+const real=env.AJINE_STANDARD_REAL_COMMON_TEST==='true';
+if(real&&(env.AJINE_STANDARD_GATHERING_PING!=='true'||env.AJINE_STANDARD_GATHERING_PING_REGISTRATION_ID!==id||Number(id)<=34||['AJINE_AMOY_MINT_ENABLED','AJINE_BETA_MINT_ENDPOINT_ENABLED','AJINE_ALBUM_STANDARD_MINT_ENABLED','AJINE_ALBUM_ARENA_MINT_ENABLED'].some(k=>env[k]!=='false')))throw Error('REAL_COMMON_TEST_GUARD');
+const common=snapshot.releases.filter(r=>r.rarityTier==='Common'&&['AJINE-11','AJINE-12'].includes(r.characterCode));
+if(real&&common.length!==2)throw Error('COMMON_TEST_RELEASES_REQUIRED');
+const cards=real?await Promise.all(common.map(async r=>({...r,...await readCollection1ArtworkPair({characterCode:r.characterCode,token:env.AJINE_DIRECTUS_TOKEN,includeBytes:true})}))):await prepareTestCollection1Cards({snapshot,token:env.AJINE_DIRECTUS_TOKEN});
 const select=createCollection1MacroGenerator({readCollection1Ranges:async()=>snapshot});
 let selected,card;
 const bridge=createStandardGatheringMacroBridge({requestMacro:async po=>{
  if(po.quantity!==1||selected)throw Error('TEST_PO_INVALID');
- selected=await select();
+ if(real){const r=common[randomInt(common.length)];selected={...r,cardSerialId:r.serialPrefix+'-'+String(r.firstSequence+randomInt(r.totalCount)).padStart(9,'0')};}else selected=await select();
  card=cards.find(c=>c.releaseCode===selected.releaseCode&&c.characterCode===selected.characterCode&&c.rarityTier===selected.rarityTier);
  if(!card)throw Error('TEST_CARD_NOT_FOUND');
  return {confirmed:true,...identity,assignmentRef:'TEST-ONLY-'+selected.cardSerialId,releaseId:selected.releaseCode,characterCode:selected.characterCode,rarityTier:selected.rarityTier,frontArtwork:card.pair.frontArtwork,backArtwork:card.pair.backArtwork};
@@ -53,6 +59,6 @@ const bridge=createStandardGatheringMacroBridge({requestMacro:async po=>{
 const result=await bridge({verifiedRegistration});
 if(!result.readyForDownstreamValidation)throw Error('GATHERING_NOT_READY');
 const fields=result.board.groups.macroMystery;
-const packageResult=verifyTestFourArtworkPackage({identity,album:{...identity,front:{bytes,sha256:hash(bytes)},back:{bytes:Buffer.from(back.back_artwork),sha256:back.artwork_sha256}},mystery:{...result.board.identity,testOnly:true,serial:fields.assignmentRef.value,front:{bytes:Buffer.from(fields.frontArtwork.value),sha256:card.pair.frontSha256},back:{bytes:Buffer.from(fields.backArtwork.value),sha256:card.pair.backSha256}}});
-return {...packageResult,requested:1,returned:1,temporaryMysteryFront:true};
+const packageResult=verifyTestFourArtworkPackage({identity,album:{...identity,front:{bytes,sha256:hash(bytes)},back:{bytes:Buffer.from(back.back_artwork),sha256:back.artwork_sha256}},mystery:{...result.board.identity,testOnly:true,serial:fields.assignmentRef.value,front:{bytes:real?card.frontBytes:Buffer.from(fields.frontArtwork.value),sha256:card.pair.frontSha256},back:{bytes:real?card.backBytes:Buffer.from(fields.backArtwork.value),sha256:card.pair.backSha256}}});
+return {...packageResult,requested:1,returned:1,temporaryMysteryFront:!real};
 }
