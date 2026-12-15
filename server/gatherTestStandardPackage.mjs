@@ -1,3 +1,4 @@
+import {queueAlbumBackRegistration} from './albumBackAutomation.mjs';
 import {createHash} from 'node:crypto';
 import {readCommercialPreprintRegistration} from './nftCommercialPreprintEvidence.mjs';
 import {readVerifiedBlockRadiusManifest} from './nftBetaMetadataEndpoint.mjs';
@@ -19,9 +20,18 @@ const cover=await readVerifiedBlockRadiusManifest({env,shareId:e.albumId.slice('
 const token=env.AJINE_DIRECTUS_ADMIN_TOKEN;
 if(!token)throw Error('ARTWORK_TOKEN_REQUIRED');
 const q=new URLSearchParams({'filter[registration_id][_eq]':id,limit:'2'});
+const readBack=async()=>{
 const response=await fetch('https://directus-on-nft.onrender.com/items/Album_Back_Registry?'+q,{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(15000)});
 if(!response.ok)throw Error('ALBUM_BACK_READ_FAILED');
-const rows=(await response.json()).data;
+return (await response.json()).data;
+};
+let rows=await readBack();
+if(!Array.isArray(rows))throw Error('ALBUM_BACK_READ_INVALID');
+if(rows.length===0){
+ if(env.AJINE_STANDARD_GATHERING_PING!=='true'||env.AJINE_STANDARD_GATHERING_PING_REGISTRATION_ID!==id||['AJINE_AMOY_MINT_ENABLED','AJINE_BETA_MINT_ENDPOINT_ENABLED','AJINE_ALBUM_STANDARD_MINT_ENABLED','AJINE_ALBUM_ARENA_MINT_ENABLED'].some(k=>env[k]!=='false'))throw Error('ALBUM_BACK_NOT_REGISTERED');
+ await queueAlbumBackRegistration(id,{env});
+ rows=await readBack();
+}
 const back=rows?.[0];
 if(rows?.length!==1||back.registration_id!==id||back.album_id!==e.albumId||back.copy_number!==e.copyNumber||back.manifest_id!==manifest.manifestId||back.status!=='registered'||typeof back.back_artwork!=='string')throw Error('ALBUM_BACK_NOT_REGISTERED');
 const image=await fetch(cover.coverUrl,{redirect:'error',signal:AbortSignal.timeout(15000)});
