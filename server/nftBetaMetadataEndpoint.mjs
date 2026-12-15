@@ -1,3 +1,4 @@
+import {readStandardPermanentMystery} from './standardPermanentMysteryMetadata.mjs';
 import {mysteryPreviewRequired,prepareMysteryPreviewMetadata} from './mysteryPreviewMetadata.mjs';
 // Read-only NFT metadata based on the CURRENT published Directus manifest.
 // No operator-provided artwork copy and no metadata mutation.
@@ -73,7 +74,8 @@ export async function buildFirstBetaMetadata({env=process.env,fetcher=fetch,regi
     mysteryBack:'b2e548b7787e51a781ff0fe625c70daee5b47bd7116a020f65e15a0d28d7a76b'
    })
  }):null;
- const mysteryCard=!testPackage&&mysteryPreviewRequired(registrationId,env)?await prepareMysteryPreviewMetadata(e,{env}):null;
+ const permanentMystery=!testPackage&&env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true'?await readStandardPermanentMystery(e,{env}):null;
+ const mysteryCard=permanentMystery??(!testPackage&&mysteryPreviewRequired(registrationId,env)?await prepareMysteryPreviewMetadata(e,{env}):null);
  return Object.freeze({
    ...(testPackage?{testPackage}:{}),
    ...(mysteryCard?{mysteryCard}:{}),
