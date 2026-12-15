@@ -16,6 +16,10 @@ export async function confirmStandardMacroRequest(db,{verifiedRegistration,selec
  const prior=(await db.query("SELECT release_code,character_code,rarity_tier,card_serial_id FROM ajine_private.collection1_inventory_journal WHERE event_key=$1 AND account_code='INVENTORY_ASSET'",['macro-print:'+requestId])).rows;
  if(prior.length>1)throw Error('STANDARD_ASSIGNMENT_AMBIGUOUS');
  const p=prior[0];
+ if(!p){
+  const existing=(await db.query('SELECT assignment_ref FROM public."Mystery_Card_Preview_Registry" WHERE registration_id=$1',[identity.registrationId])).rows;
+  if(existing.length)throw Error('STANDARD_EXISTING_ASSIGNMENT_RECONCILIATION_REQUIRED');
+ }
  const candidate=p?{collectionCode:'STREET-PHARAOHS',selectionOnly:true,releaseCode:p.release_code,characterCode:p.character_code,rarityTier:p.rarity_tier,cardSerialId:p.card_serial_id}:await selectCandidate({db,requestId,quantity:1});
  if(candidate?.collectionCode!=='STREET-PHARAOHS'||candidate.selectionOnly!==true)throw Error('STANDARD_MACRO_CANDIDATE_REQUIRED');
  const prefix='STREET-PHARAOHS-'+candidate.releaseCode+'-';
