@@ -58,6 +58,10 @@ export function startAlbumStandardMintWorker(env=process.env){
   console.info('STANDARD_GATHERING_PING',JSON.stringify({registrationId:row.id,copyNumber:preview.copyNumber,assignmentRef:preview.serial,packagePreviewReady:true,testOnly:true,mintAuthorized:false,nftPushed:false}));
   break;
  }
+ if(env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true'){
+  const assembly=await runStandardPremintPipeline(db,{registrationId:row.id,env});
+  if(assembly.registryVerified!==true||assembly.registrationId!==row.id)throw Error('STANDARD_ASSEMBLY_READBACK_REQUIRED');
+ }
  const result=await executeStandardMint(db,{registrationId:row.id,env});
  if(result.status==='stored' && env.AJINE_MACRO_MINT_HANDOFF_ENABLED==='true'){
   const confirmed=await db.query('SELECT album_id,copy_number FROM ajine_private.album_arena_mint_attempts WHERE registration_id=$1 AND status=$2',[row.id,'stored']);
