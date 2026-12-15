@@ -67,8 +67,16 @@ export function startAlbumStandardMintWorker(env=process.env){
   break;
  }
  if(env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true'){
-  const assembly=await runStandardPremintPipeline(db,{registrationId:row.id,env});
-  if(assembly.registryVerified!==true||assembly.registrationId!==row.id)throw Error('STANDARD_ASSEMBLY_READBACK_REQUIRED');
+  try{
+   const assembly=await runStandardPremintPipeline(db,{registrationId:row.id,env});
+   if(assembly.registryVerified!==true||assembly.registrationId!==row.id)throw Error('STANDARD_ASSEMBLY_READBACK_REQUIRED');
+   console.info('STANDARD_ASSEMBLY_VERIFIED',JSON.stringify({registrationId:row.id}));
+  }catch(error){
+   const code=String(error?.message??'');
+   console.warn('STANDARD_ASSEMBLY_HELD',JSON.stringify({registrationId:row.id,code:/^[A-Z][A-Z0-9_]{2,100}$/.test(code)?code:'UNCLASSIFIED'}));
+   if(code==='STANDARD_EXISTING_ASSIGNMENT_RECONCILIATION_REQUIRED')continue;
+   throw error;
+  }
  }
  const result=await executeStandardMint(db,{registrationId:row.id,env});
  if(result.status==='stored' && env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED!=='true' && env.AJINE_MACRO_MINT_HANDOFF_ENABLED==='true'){
