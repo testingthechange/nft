@@ -24,7 +24,7 @@ export async function receiveStandardRegistration(db,{registrationId,env=process
  if(rows.length>1)throw Error('STANDARD_REGISTRATION_DUPLICATE');
  if(!rows.length)await db.query('INSERT INTO public."Abum_Registration" ('+fields.join(',')+',registration_status) VALUES ('+values.map((_,i)=>'$'+(i+1)).join(',')+",'verified')",values);
  const check=(await db.query('SELECT * FROM public."Abum_Registration" WHERE registration_id=$1',[record.registration_id])).rows;
- if(check.length!==1||check[0].registration_status!=='verified'||fields.some(k=>k==='registration_date'?Date.parse(check[0][k])!==Date.parse(record[k]):String(check[0][k])!==String(record[k])))throw Error('STANDARD_REGISTRATION_READBACK_FAILED');
+ if(check.length!==1||check[0].registration_status!=='verified'||fields.some(k=>k==='registration_date'?new Date(check[0][k]).getTime()!==new Date(record[k]).getTime():String(check[0][k])!==String(record[k])))throw Error('STANDARD_REGISTRATION_READBACK_FAILED');
  await db.query('COMMIT');
  }catch(e){await db.query('ROLLBACK');throw e;}
  return {verified:true,record};
