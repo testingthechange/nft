@@ -4,7 +4,7 @@ import {mysteryPreviewRequired,prepareMysteryPreviewMetadata} from './mysteryPre
 // No operator-provided artwork copy and no metadata mutation.
 import {readCommercialPreprintRegistration} from './nftCommercialPreprintEvidence.mjs';
 import pg from 'pg';
-import {readPostedMicroEdition} from './microEditionV2.mjs';
+import {readPostedMicroEdition,publicMicroEdition} from './microEditionV2.mjs';
 export async function verifyStandardRelease(shareId,env){
  if(!env.AJINE_COMMERCIAL_READONLY_DATABASE_URL)throw Error('STANDARD_RELEASE_READBACK_UNAVAILABLE');
  const db=new pg.Client({connectionString:env.AJINE_COMMERCIAL_READONLY_DATABASE_URL,connectionTimeoutMillis:5000,statement_timeout:7000});
@@ -82,7 +82,7 @@ export async function buildFirstBetaMetadata({env=process.env,fetcher=fetch,regi
  if(permanentMode&&!permanentMystery)throw Error('PERMANENT_MYSTERY_NOT_VERIFIED');
  const mysteryCard=permanentMystery??(!testPackage&&mysteryPreviewRequired(registrationId,env)?await prepareMysteryPreviewMetadata(e,{env}):null);
  return Object.freeze({
-   ...(edition?{albumEdition:{number:edition.editionNumber,quantity:edition.quantity,copyNumber:edition.copyNumber-edition.firstCopy+1,backsideColor:edition.backsideColor}}:{}),
+   ...(edition?{albumEdition:publicMicroEdition(edition)}:{}),
    ...(testPackage?{testPackage}:{}),
    ...(mysteryCard?{mysteryCard}:{}),
    name:manifest.albumTitle+' — Beta Album Copy',

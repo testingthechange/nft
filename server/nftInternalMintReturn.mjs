@@ -1,3 +1,4 @@
+import {readPostedMicroEdition,publicMicroEdition} from './microEditionV2.mjs';
 import {verifyStandardRelease} from './nftBetaMetadataEndpoint.mjs';
 import {readStandardPermanentMystery} from './standardPermanentMysteryMetadata.mjs';
 import {gatherRegisteredMysteryPreview} from './mysteryCardPreviewRegistry.mjs';
@@ -24,12 +25,14 @@ export async function prepareInternalMintReturn({verifiedRegistration,purchase,o
     commercial.verified!==true)
    throw Error('PREPRINT_COMMERCIAL_REGISTRATION_MISMATCH');
  // Read and verify operator-allowlisted HTTPS or immutable IPFS metadata independently.
+ const edition=await readPostedMicroEdition(commercial);
  const historicalTest=commercial.registrationId==='35'&&commercial.albumId==='ALBUM-BETA-share_568240'&&commercial.copyNumber==='COPY-BETA-2';
  const permanentMode=!historicalTest&&process.env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true'&&await verifyStandardRelease(commercial.albumId.slice('ALBUM-BETA-'.length),process.env);
+ if(edition&&!permanentMode)throw Error('MICRO_PERMANENT_MYSTERY_REQUIRED');
  const permanentMystery=permanentMode?await readStandardPermanentMystery(commercial):null;
  if(permanentMode&&!permanentMystery)throw Error('PERMANENT_MYSTERY_NOT_VERIFIED');
  const expectedMystery=permanentMystery??(mysteryPreviewRequired(commercial.registrationId)?await prepareMysteryPreviewMetadata(commercial):null);
- const metadata=await readVerifiedBetaMetadata({metadataUri,expectedMystery,identity:{
+ const metadata=await readVerifiedBetaMetadata({metadataUri,expectedMystery,expectedEdition:publicMicroEdition(edition),identity:{
    registrationId:commercial.registrationId,albumId:commercial.albumId,
    copyNumber:commercial.copyNumber
  }});

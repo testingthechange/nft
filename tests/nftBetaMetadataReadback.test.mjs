@@ -17,7 +17,7 @@ test('rejects wrong NFT copy number',async()=>{
  await assert.rejects(verify({metadataUri,identity,fetcher:async()=>response({...body,copyNumber:'COPY-BETA-4'})}),/METADATA_COPY_IDENTITY_MISMATCH/);
 });
 test('rejects missing IPFS CID',async()=>{
- await assert.rejects(verify({metadataUri:'https://example.org/metadata',identity}),/METADATA_IPFS_CID_REQUIRED/);
+ await assert.rejects(verify({metadataUri:'ipfs://invalid',identity}),/METADATA_IPFS_CID_REQUIRED/);
 });
 test('rejects personal data in NFT metadata',async()=>{
  await assert.rejects(verify({metadataUri,identity,fetcher:async()=>response({...body,userEmail:'buyer@example.com'})}),/METADATA_PRIVATE_FIELD_FORBIDDEN/);
@@ -25,3 +25,16 @@ test('rejects personal data in NFT metadata',async()=>{
 test('rejects unsupported gateway',async()=>{
  await assert.rejects(verify({metadataUri,identity,gateway:'http://127.0.0.1:8000'}),/METADATA_GATEWAY_NOT_ALLOWED/);
 });
+
+test('V2 copy cannot mint with a legacy metadata URI or wrong edition',async()=>{
+ const v2={...identity,registrationId:'51',copyNumber:'COPY-BETA-29'};
+ const expectedEdition={number:1,quantity:20000,copyNumber:29,backsideColor:'#E5E7EB'};
+ const params={metadataUri,identity:v2,expectedEdition};
+ await assert.rejects(verify({metadataUri,identity:v2,fetcher:async()=>response({...body,...v2})}),/MICRO_EDITION_READBACK_REQUIRED/);
+ for(const albumEdition of [undefined,{...expectedEdition,quantity:40000000},{...expectedEdition,copyNumber:28},{...expectedEdition,number:2}]){
+  await assert.rejects(verify({...params,fetcher:async()=>response({...body,...v2,albumEdition})}),/MICRO_EDITION_METADATA_MISMATCH/);
+ }
+ assert.equal((await verify({...params,fetcher:async()=>response({...body,...v2,albumEdition:expectedEdition})})).verified,true);
+});
+
+test('rejects arbitrary HTTPS metadata before any network request',async()=>{await assert.rejects(verify({metadataUri:'https://example.org/metadata',identity}),/METADATA_HTTPS_NOT_ALLOWLISTED/);});

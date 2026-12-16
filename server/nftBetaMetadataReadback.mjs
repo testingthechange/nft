@@ -2,9 +2,11 @@
 // This function does NOT pin or invent IPFS content, authorize payment, or mint.
 import {resolveBetaMetadataUrl} from './nftBetaMetadataUri.mjs';
 const fields=['registrationId','albumId','copyNumber'];
-export async function readVerifiedBetaMetadata({metadataUri,identity,expectedMystery=null,fetcher=fetch,gateway='https://ipfs.io'}={}){
+export async function readVerifiedBetaMetadata({metadataUri,identity,expectedMystery=null,expectedEdition=null,fetcher=fetch,gateway='https://ipfs.io'}={}){
  if(!identity||fields.some(k=>typeof identity[k]!=='string'||!identity[k].trim()))
    throw Error('METADATA_IDENTITY_REQUIRED');
+ const v2=identity.albumId==='ALBUM-BETA-share_475784'&&Number(/^COPY-BETA-([1-9][0-9]*)$/.exec(identity.copyNumber)?.[1])>28;
+ if(v2&&!expectedEdition)throw Error('MICRO_EDITION_READBACK_REQUIRED');
  const resolved=resolveBetaMetadataUrl(metadataUri,{gateway});
  const response=await fetcher(resolved.url,{
    method:'GET',headers:{Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(10000)
@@ -22,6 +24,11 @@ export async function readVerifiedBetaMetadata({metadataUri,identity,expectedMys
  if(typeof metadata.name!=='string'||!metadata.name.trim()||
     typeof metadata.description!=='string'||!metadata.description.trim())
    throw Error('METADATA_REQUIRED_FIELDS_MISSING');
+ if(expectedEdition){
+   const e=metadata.albumEdition;
+   const keys=['number','quantity','copyNumber','backsideColor'];
+   if(!e||typeof e!=='object'||Array.isArray(e)||Object.keys(e).length!==keys.length||keys.some(k=>e[k]!==expectedEdition[k]))throw Error('MICRO_EDITION_METADATA_MISMATCH');
+ }
  if(expectedMystery){
    const m=metadata.mysteryCard;
    if(!m||Object.keys(m).length!==Object.keys(expectedMystery).length||Object.keys(expectedMystery).some(k=>m[k]!==expectedMystery[k]))throw Error('MYSTERY_METADATA_MISMATCH');

@@ -10,6 +10,9 @@ export function requireMicroEdition(e){
  if(!s||!Number.isSafeInteger(s.editionId)||s.editionId<1||s.editionNumber!==1||s.quantity!==20000||s.firstCopy!==1||s.lastCopy!==20000||n>s.lastCopy||!/^#[0-9a-f]{6}$/i.test(s.backsideColor)||!/^\d+$/.test(e.registrationId||''))throw Error('MICRO_EDITION_EVIDENCE_REQUIRED');
  return Object.freeze({...s,copyNumber:n});
 }
+export function publicMicroEdition(s){
+ return s?Object.freeze({number:s.editionNumber,quantity:s.quantity,copyNumber:s.copyNumber-s.firstCopy+1,backsideColor:s.backsideColor}):null;
+}
 export function microAlbumBackRule(e,s){
  return {album_id:e.albumId,enabled:true,rules_version:'micro-edition-v2:'+s.editionId,edition:'Edition I',rarity:'Common',background_color_name:'Edition color',background_color_hex:s.backsideColor,text_color_hex:'#222222',start_copy:s.firstCopy,end_copy:s.lastCopy,edition_quantity:s.quantity,design_template:'beta-back-v1'};
 }
