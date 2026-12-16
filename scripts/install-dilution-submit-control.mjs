@@ -1,2 +1,2 @@
-// The previous Directus manual button is retired. Never recreate or reactivate it.
-throw Error('DILUTION_MANUAL_CONTROL_RETIRED_USE_REMOVE_DILUTION_MANUAL_CONTROLS');
+// The preserved independent submission control must be restored, not recreated.
+throw Error('USE_RESTORE_DILUTION_SUBMIT_CONTROL_TO_AVOID_DUPLICATE_FLOW');
