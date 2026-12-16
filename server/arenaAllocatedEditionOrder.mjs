@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 // Edition and copy-range identity only; no inventory dispatch, PO quantity policy or mint authorization.
 const pos=n=>Number.isSafeInteger(n)&&n>0;
 const keys=['editionId','editionNumber','quantity','firstCopy','lastCopy','backsideColor'];
-export function verifyAllocatedEditionOrder({albumId,manifestId,edition,capacity,ceiling,order,assignments}={}){
+export function verifySealedEditionOrder({albumId,manifestId,edition,capacity,ceiling,order}={}){
  const fail=()=>{throw Error('ARENA_EDITION_PO_MISMATCH');};
  if(!edition||!keys.slice(0,-1).every(k=>pos(edition[k]))||edition.lastCopy-edition.firstCopy+1!==edition.quantity||
  !/^#[0-9a-f]{6}$/i.test(edition.backsideColor??'')||!pos(capacity)||!pos(ceiling)||capacity>ceiling||ceiling>edition.quantity||
@@ -26,6 +26,13 @@ export function verifyAllocatedEditionOrder({albumId,manifestId,edition,capacity
   reservedCopyRange:{first:range.first,last:range.last},paidQuantity:order.paidQuantity,unpaidRoomQuantity:order.unpaidRoomQuantity,
   unfilledReservedQuantity:order.unfilledReservedQuantity,paidSlots:[...paid].map(([slotNumber,orderId])=>({slotNumber,orderId})),inventoryDispatchAuthorized:false};
  if(order.purchaseOrderId!=='arena-po-'+createHash('sha256').update(JSON.stringify(payload)).digest('hex'))fail();
+ return {purchaseOrderId:order.purchaseOrderId,copyRange:{first:range.first,last:range.last},paidQuantity:order.paidQuantity};
+}
+export function verifyAllocatedEditionOrder({albumId,manifestId,edition,capacity,ceiling,order,assignments}={}){
+ const verified=verifySealedEditionOrder({albumId,manifestId,edition,capacity,ceiling,order});
+ const fail=()=>{throw Error('ARENA_EDITION_PO_MISMATCH');};
+ const range=verified.copyRange;
+ const paid=new Map(order.paidSlots.map(p=>[p.slotNumber,p.orderId]));
  if(!Array.isArray(assignments)||assignments.length!==ceiling)fail();
  const slots=new Set(),copies=new Set();
  for(const a of assignments){
@@ -35,3 +42,4 @@ export function verifyAllocatedEditionOrder({albumId,manifestId,edition,capacity
  }
  return {purchaseOrderId:order.purchaseOrderId,copyRange:{first:range.first,last:range.last},paidQuantity:order.paidQuantity};
 }
+
