@@ -1,3 +1,4 @@
+import {readStandardRegistrationEligibility} from './standardReleaseAdmission.mjs';
 import {readArenaPermanentPackage} from './arenaPermanentPackage.mjs';
 import {readStandardPermanentMystery} from './standardPermanentMysteryMetadata.mjs';
 import {mysteryPreviewRequired,prepareMysteryPreviewMetadata} from './mysteryPreviewMetadata.mjs';
@@ -6,11 +7,12 @@ import {mysteryPreviewRequired,prepareMysteryPreviewMetadata} from './mysteryPre
 import {readCommercialPreprintRegistration} from './nftCommercialPreprintEvidence.mjs';
 import pg from 'pg';
 import {readPostedMicroEdition,publicMicroEdition} from './microEditionV2.mjs';
-export async function verifyStandardRelease(shareId,env){
+export async function verifyStandardRelease(shareId,env,{registrationId,manifestId}={}){
  if(!env.AJINE_COMMERCIAL_READONLY_DATABASE_URL)throw Error('STANDARD_RELEASE_READBACK_UNAVAILABLE');
  const db=new pg.Client({connectionString:env.AJINE_COMMERCIAL_READONLY_DATABASE_URL,connectionTimeoutMillis:5000,statement_timeout:7000});
  await db.connect();
  try{await db.query('BEGIN READ ONLY');if((await db.query('SELECT current_database() AS name')).rows[0]?.name!=='directus_h9v5')throw Error('DATABASE_IDENTITY_MISMATCH');
+ if(registrationId!==undefined)return await readStandardRegistrationEligibility(db,{shareId,registrationId,manifestId});
  const {rows}=await db.query('SELECT release_type FROM public.player_manifests WHERE share_id=$1 ORDER BY id DESC LIMIT 1',[shareId]);
  return rows[0]?.release_type==='standard';
  }finally{await db.end();}
@@ -44,7 +46,7 @@ function validCover(raw){
    throw Error('BETA_MANIFEST_COVER_URL_INVALID');
  return u.href;
 }
-export async function readVerifiedBlockRadiusManifest({fetcher=fetch,env=process.env,shareId=SHARE_ID,arenaManifestId,verifyArena=verifyArenaReleaseManifest}={}){
+export async function readVerifiedBlockRadiusManifest({fetcher=fetch,env=process.env,shareId=SHARE_ID,arenaManifestId,standardRegistrationId,verifyArena=verifyArenaReleaseManifest}={}){
  if(!/^share_[0-9]+$/.test(shareId))throw Error('BETA_REGISTRATION_NOT_VERIFIED');
  const response=await fetcher(PUBLISHED+encodeURIComponent(shareId),{
   method:'GET',redirect:'error',headers:{Accept:'application/json'},
@@ -57,7 +59,7 @@ export async function readVerifiedBlockRadiusManifest({fetcher=fetch,env=process
    throw Error('BETA_PUBLISHED_MANIFEST_NOT_FOUND');
  if(arenaManifestId!==undefined){
   if(record.publishId!==arenaManifestId||!await verifyArena(shareId,arenaManifestId,env))throw Error('ARENA_RELEASE_MANIFEST_NOT_CONFIRMED');
- }else if(!allowedShares.has(shareId)&&!await verifyStandardRelease(shareId,env))throw Error('STANDARD_RELEASE_NOT_CONFIRMED');
+ }else if(!allowedShares.has(shareId)&&!await verifyStandardRelease(shareId,env,{registrationId:standardRegistrationId,manifestId:record.publishId}))throw Error('STANDARD_RELEASE_NOT_CONFIRMED');
  const album=object(record.album);
  const nested=object(object(record.manifest_json||record.manifestJson||record.manifest).album);
  const meta=object(album.meta);
@@ -80,7 +82,7 @@ export async function buildFirstBetaMetadata({env=process.env,fetcher=fetch,regi
    throw Error('BETA_REGISTRATION_NOT_VERIFIED');
  const edition=await readPostedMicroEdition(e,{env});
  const arenaPackage=e.arena&&edition?await readArenaPermanentPackage(e,{env}):null;
- const manifest=await readVerifiedBlockRadiusManifest({fetcher,env,shareId:e.albumId.slice('ALBUM-BETA-'.length),...(e.arena?{arenaManifestId:e.arena.manifestId}:{})});
+ const manifest=await readVerifiedBlockRadiusManifest({fetcher,env,shareId:e.albumId.slice('ALBUM-BETA-'.length),...(e.arena?{arenaManifestId:e.arena.manifestId}:{standardRegistrationId:e.registrationId})});
  const testPackage=registrationId==='35'&&e.albumId==='ALBUM-BETA-share_568240'&&e.copyNumber==='COPY-BETA-2'?Object.freeze({
    schemaVersion:'ajine.standard-test-package.v1',testOnly:true,
    serial:'TEST-ONLY-STREET-PHARAOHS-GLOBAL-MACRO-I-SLOT-12-005220070',
@@ -91,7 +93,7 @@ export async function buildFirstBetaMetadata({env=process.env,fetcher=fetch,regi
     mysteryBack:'b2e548b7787e51a781ff0fe625c70daee5b47bd7116a020f65e15a0d28d7a76b'
    })
  }):null;
- const permanentMode=!arenaPackage&&!testPackage&&env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true'&&await verifyStandardRelease(manifest.shareId,env);
+ const permanentMode=!arenaPackage&&!testPackage&&env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true'&&await verifyStandardRelease(manifest.shareId,env,{registrationId:e.registrationId});
  const permanentMystery=permanentMode?await readStandardPermanentMystery(e,{env}):null;
  if(edition&&!permanentMode&&!arenaPackage)throw Error('MICRO_PERMANENT_MYSTERY_REQUIRED');
  if(permanentMode&&!permanentMystery)throw Error('PERMANENT_MYSTERY_NOT_VERIFIED');

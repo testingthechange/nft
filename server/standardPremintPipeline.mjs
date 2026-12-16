@@ -1,3 +1,5 @@
+import {queueAlbumBackRegistration} from './albumBackAutomation.mjs';
+import {verifyStandardRelease} from './nftBetaMetadataEndpoint.mjs';
 import {readVerifiedBetaRegistration} from './pipeline1BetaNftRegistrationEvidence.mjs';
 import {confirmStandardMacroRequest} from './standardConfirmedMacroRequest.mjs';
 import {deliverStandardPermanentArtifact} from './standardPermanentArtifactDelivery.mjs';
@@ -9,6 +11,16 @@ export async function runStandardPremintPipeline(db,{registrationId,env=process.
  const live=env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true'&&env.AJINE_ALBUM_STANDARD_MINT_ENABLED==='true'&&env.AJINE_AMOY_MINT_ENABLED==='true'&&env.AJINE_BETA_MINT_ENDPOINT_ENABLED==='true'&&env.AJINE_BETA_MINT_DELIVERY_READY==='true';
  if(!development&&!live)throw Error('STANDARD_PREMINT_DISABLED');
  const verifiedRegistration=await receiveStandardRegistration(db,{registrationId,env,legacyOnly:development});
+ if(live){
+ const share=verifiedRegistration.record.album_id.slice('ALBUM-BETA-'.length);
+ if(!await verifyStandardRelease(share,env,{registrationId:verifiedRegistration.record.registration_id}))throw Error('STANDARD_RELEASE_NOT_CONFIRMED');
+ const evidence=await readVerifiedBetaRegistration({registrationId,env});
+ if(evidence.arena)throw Error('STANDARD_RELEASE_NOT_CONFIRMED');
+ if(evidence.microEdition){
+  const back=await queueAlbumBackRegistration(String(registrationId),{env});
+  if(back?.stored!==true||back.registrationMatched!==true)throw Error('STANDARD_ALBUM_BACK_DELIVERY_REQUIRED');
+ }
+ }
  const confirmedAssignment=await confirmStandardMacroRequest(db,{verifiedRegistration});
  const assembly=await registerStandardAssembly(db,{verifiedRegistration,confirmedAssignment});
  if(live){const delivery=await deliverStandardPermanentArtifact(db,{registrationId,env});if(delivery.delivered!==true)throw Error('PERMANENT_ARTIFACT_DELIVERY_REQUIRED');}

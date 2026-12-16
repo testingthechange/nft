@@ -1,3 +1,4 @@
+import {standardRegistrationEligibility} from './standardReleaseAdmission.mjs';
 import pg from 'pg';
 import {Contract,JsonRpcProvider} from 'ethers';
 import {readCommercialPreprintRegistration} from './nftCommercialPreprintEvidence.mjs';
@@ -10,7 +11,7 @@ export async function prepareStandardMint({registrationId,env=process.env}={}){
  try{
  await db.query('BEGIN READ ONLY');
  if((await db.query('SELECT current_database() AS name')).rows[0]?.name!=='directus_h9v5')throw Error('DATABASE_IDENTITY_MISMATCH');
- const {rows}=await db.query("SELECT r.id FROM public.ajine_sandbox_registrations r WHERE r.id::text=$1 AND r.arena_slot_number=0 AND (SELECT p.release_type FROM public.player_manifests p WHERE p.share_id=r.share_id ORDER BY p.id DESC LIMIT 1)='standard'",[id]);
+ const {rows}=await db.query(`SELECT r.id FROM public.ajine_sandbox_registrations r WHERE r.id::text=$1 AND ${standardRegistrationEligibility}`,[id]);
  if(rows.length!==1)throw Error('STANDARD_RELEASE_NOT_CONFIRMED');
  }finally{await db.end();}
  const e=await readCommercialPreprintRegistration(id,{env});
