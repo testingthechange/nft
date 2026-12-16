@@ -14,6 +14,17 @@ export async function verifyStandardRelease(shareId,env){
  return rows[0]?.release_type==='standard';
  }finally{await db.end();}
 }
+// New Arena shares are admitted only by the current authoritative commercial manifest,
+// never by adding another sandbox share to the legacy allowlist.
+export async function verifyArenaReleaseManifest(shareId,manifestId,env){
+ if(!/^share_[0-9]+$/.test(shareId??'')||typeof manifestId!=='string'||!manifestId||!env.AJINE_COMMERCIAL_READONLY_DATABASE_URL)throw Error('ARENA_RELEASE_READBACK_UNAVAILABLE');
+ const db=new pg.Client({connectionString:env.AJINE_COMMERCIAL_READONLY_DATABASE_URL,connectionTimeoutMillis:5000,statement_timeout:7000});
+ await db.connect();
+ try{await db.query('BEGIN READ ONLY');if((await db.query('SELECT current_database() AS name')).rows[0]?.name!=='directus_h9v5')throw Error('DATABASE_IDENTITY_MISMATCH');
+ const {rows}=await db.query('SELECT release_type,"publishId" AS manifest_id FROM public.player_manifests WHERE share_id=$1 ORDER BY id DESC LIMIT 1',[shareId]);
+ return rows.length===1&&rows[0].release_type==='arena'&&rows[0].manifest_id===manifestId;
+ }finally{await db.end();}
+}
 const PUBLISHED='https://smartb5ajine.onrender.com/api/manifests/';
 const SHARE_ID='share_475784';
 const allowedShares=new Set([SHARE_ID,'share_736487','share_778187']);
@@ -32,7 +43,7 @@ function validCover(raw){
    throw Error('BETA_MANIFEST_COVER_URL_INVALID');
  return u.href;
 }
-export async function readVerifiedBlockRadiusManifest({fetcher=fetch,env=process.env,shareId=SHARE_ID}={}){
+export async function readVerifiedBlockRadiusManifest({fetcher=fetch,env=process.env,shareId=SHARE_ID,arenaManifestId,verifyArena=verifyArenaReleaseManifest}={}){
  if(!/^share_[0-9]+$/.test(shareId))throw Error('BETA_REGISTRATION_NOT_VERIFIED');
  const response=await fetcher(PUBLISHED+encodeURIComponent(shareId),{
   method:'GET',redirect:'error',headers:{Accept:'application/json'},
@@ -43,7 +54,9 @@ export async function readVerifiedBlockRadiusManifest({fetcher=fetch,env=process
  const record=object(payload?.data?.shareId?payload.data:payload);
  if(record.shareId!==shareId||!tracks(record.tracks).length||!record.publishId||!record.publishedAt)
    throw Error('BETA_PUBLISHED_MANIFEST_NOT_FOUND');
- if(!allowedShares.has(shareId)&&!await verifyStandardRelease(shareId,env))throw Error('STANDARD_RELEASE_NOT_CONFIRMED');
+ if(arenaManifestId!==undefined){
+  if(record.publishId!==arenaManifestId||!await verifyArena(shareId,arenaManifestId,env))throw Error('ARENA_RELEASE_MANIFEST_NOT_CONFIRMED');
+ }else if(!allowedShares.has(shareId)&&!await verifyStandardRelease(shareId,env))throw Error('STANDARD_RELEASE_NOT_CONFIRMED');
  const album=object(record.album);
  const nested=object(object(record.manifest_json||record.manifestJson||record.manifest).album);
  const meta=object(album.meta);
@@ -56,7 +69,7 @@ export async function readVerifiedBlockRadiusManifest({fetcher=fetch,env=process
  const cover=[album.coverUrl,nested.coverUrl,record.coverUrl,record.cover_url,object(album.cover).previewUrl,object(nested.cover).previewUrl]
    .find(x=>typeof x==='string'&&x.trim());
  return Object.freeze({albumTitle:name.trim(),artist:artist.trim(),coverUrl:validCover(cover),shareId,
-    manifestId:String(record.id??''),publishedAt:String(record.publishedAt??'')});
+    manifestId:arenaManifestId??String(record.id??''),publishedAt:String(record.publishedAt??'')});
 }
 export async function buildFirstBetaMetadata({env=process.env,fetcher=fetch,registrationId='6',readRegistration=readCommercialPreprintRegistration}={}){
  const e=await readRegistration(registrationId,{env});
@@ -66,7 +79,7 @@ export async function buildFirstBetaMetadata({env=process.env,fetcher=fetch,regi
    throw Error('BETA_REGISTRATION_NOT_VERIFIED');
  const edition=await readPostedMicroEdition(e,{env});
  if(e.arena&&edition)throw Error('ARENA_RECONCILED_PACKAGE_REQUIRED');
- const manifest=await readVerifiedBlockRadiusManifest({fetcher,env,shareId:e.albumId.slice('ALBUM-BETA-'.length)});
+ const manifest=await readVerifiedBlockRadiusManifest({fetcher,env,shareId:e.albumId.slice('ALBUM-BETA-'.length),...(e.arena?{arenaManifestId:e.arena.manifestId}:{})});
  const testPackage=registrationId==='35'&&e.albumId==='ALBUM-BETA-share_568240'&&e.copyNumber==='COPY-BETA-2'?Object.freeze({
    schemaVersion:'ajine.standard-test-package.v1',testOnly:true,
    serial:'TEST-ONLY-STREET-PHARAOHS-GLOBAL-MACRO-I-SLOT-12-005220070',

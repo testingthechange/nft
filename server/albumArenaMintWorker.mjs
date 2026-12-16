@@ -2,7 +2,7 @@ import pg from 'pg';
 import {enqueueMacroMintHandoff} from './macroMintHandoff.mjs';
 import {executeArenaMint} from './albumArenaMintExecution.mjs';
 export function startAlbumArenaMintWorker(env=process.env){
- if(env.AJINE_ALBUM_ARENA_MINT_ENABLED!=='true'||env.AJINE_ALBUM_ARENA_MINT_SHARE!=='share_778187'||env.AJINE_BETA_MINT_ENDPOINT_ENABLED!=='true'||env.AJINE_AMOY_MINT_ENABLED!=='true'||env.AJINE_BETA_MINT_DELIVERY_READY!=='true'||!env.AJINE_COMMERCIAL_READONLY_DATABASE_URL||!env.AJINE_CAMPAIGN_DATABASE_URL)return;
+ if(env.AJINE_ALBUM_ARENA_MINT_ENABLED!=='true'||!/^share_[0-9]+$/.test(env.AJINE_ALBUM_ARENA_MINT_SHARE??'')||env.AJINE_BETA_MINT_ENDPOINT_ENABLED!=='true'||env.AJINE_AMOY_MINT_ENABLED!=='true'||env.AJINE_BETA_MINT_DELIVERY_READY!=='true'||!env.AJINE_COMMERCIAL_READONLY_DATABASE_URL||!env.AJINE_CAMPAIGN_DATABASE_URL)return;
  let busy=false;
  async function tick(){
  if(busy)return;
