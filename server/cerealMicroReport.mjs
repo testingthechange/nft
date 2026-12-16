@@ -1,3 +1,4 @@
+import {readCerealMicroLedger} from './cerealMicroLedgerReport.mjs';
 import pg from 'pg';
 export async function readCerealMicro(){
  const url=process.env.AJINE_CEREAL_REPORT_DATABASE_URL;
@@ -13,13 +14,13 @@ export async function readCerealMicro(){
  }finally{await client.end().catch(()=>{});}
 }
 export async function cerealMicroRoute(req,res,path,json){
- if(path!=='/api/public/cereal/micro')return false;
+ if(path!=='/api/public/cereal/micro'&&path!=='/api/public/cereal/micro/ledger')return false;
  const origin=process.env.AJINE_CEREAL_REPORT_ORIGIN;
  if(process.env.AJINE_CEREAL_REPORT_ENABLED!=='YES'||!origin){json(res,503,{ok:false});return true;}
  if(req.headers.origin&&req.headers.origin!==origin){json(res,403,{ok:false});return true;}
  res.setHeader('Access-Control-Allow-Origin',origin);
  res.setHeader('Vary','Origin');
  if(req.method!=='GET'){json(res,405,{ok:false});return true;}
- try{json(res,200,await readCerealMicro());}catch{json(res,503,{ok:false});}
+ try{json(res,200,await (path.endsWith('/ledger')?readCerealMicroLedger():readCerealMicro()));}catch{json(res,503,{ok:false});}
  return true;
 }
