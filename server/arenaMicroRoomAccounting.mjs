@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {validateArenaRegistrationSnapshot} from './arenaRegistrationEditionRead.mjs';
+import {arenaStageReserveEntry} from './arenaRoomStageRef.mjs';
 const integer=n=>Number.isSafeInteger(n)&&n>=0;
 const positive=n=>integer(n)&&n>0;
 const same=(a,b)=>a&&b&&Object.keys(a).every(k=>a[k]===b[k]);
@@ -32,13 +33,13 @@ export function planArenaMicroRoom({albumId,manifestId,edition,capacity,ceiling,
  const issued=entries.filter(a=>a.account==='issued').length;
  return {albumId,manifestId,edition:s,first:copies[0].copyNumber,last:copies.at(-1).copyNumber,ceiling,issued,reserved:ceiling-issued,otherCopies,entries};
 }
-async function checkExisting(db,s,p){
+export async function checkExisting(db,s,p,creditAccount="available"){
  const j=(await db.query('SELECT id,quantity,event_type,source_channel,source_reference FROM public."Micro_Journal" WHERE album_edition=$1 AND event_ref=$2',[s.editionId,p.eventRef])).rows;
  if(j.length!==1||j[0].quantity!==1||j[0].event_type!==p.eventType||j[0].source_channel!=='arena'||j[0].source_reference!==p.sourceReference)throw Error('ARENA_MICRO_JOURNAL_CONFLICT');
  const l=(await db.query('SELECT account,debit_units,credit_units FROM public."Micro_Ledger" WHERE album_edition=$1 AND journal_entry=$2',[s.editionId,j[0].id])).rows;
- if(l.length!==2||!l.some(x=>x.account===p.account&&x.debit_units===1&&x.credit_units===0)||!l.some(x=>x.account==='available'&&x.debit_units===0&&x.credit_units===1))throw Error('ARENA_MICRO_LEDGER_CONFLICT');
+ if(l.length!==2||!l.some(x=>x.account===p.account&&x.debit_units===1&&x.credit_units===0)||!l.some(x=>x.account===creditAccount&&x.debit_units===0&&x.credit_units===1))throw Error('ARENA_MICRO_LEDGER_CONFLICT');
 }
-async function verifyBalances(db,s,b){
+export async function verifyBalances(db,s,b){
  const accounts=['edition_supply','available','reserved','issued','held'];
  const expected={edition_supply:s.quantity,available:b.available_copies,reserved:b.reserved_copies,issued:b.issued_copies,held:b.held_copies};
  if(b.edition_quantity!==s.quantity||accounts.some(a=>!integer(expected[a]))||expected.available+expected.reserved+expected.issued+expected.held!==s.quantity)throw Error('ARENA_MICRO_BALANCE_MISMATCH');
@@ -54,11 +55,42 @@ async function verifyBalances(db,s,b){
  const bad=(await db.query(`SELECT count(*)::int AS n FROM (SELECT j.id FROM public."Micro_Journal" j LEFT JOIN public."Micro_Ledger" l ON l.journal_entry=j.id WHERE j.album_edition=$1 GROUP BY j.id,j.quantity HAVING count(l.id)<2 OR COALESCE(sum(l.debit_units),0)<>j.quantity OR COALESCE(sum(l.credit_units),0)<>j.quantity OR NOT COALESCE(bool_and(l.album_edition=j.album_edition),false)) invalid`,[s.editionId])).rows[0];
  if(bad?.n!==0)throw Error('ARENA_MICRO_UNBALANCED_JOURNAL');
 }
-async function addEntry(db,s,{eventRef,eventType,sourceChannel,sourceReference,quantity,postings,copyNumber},stamp){
+export async function addEntry(db,s,{eventRef,eventType,sourceChannel,sourceReference,quantity,postings,copyNumber},stamp){
  const id=randomUUID();
  await db.query('INSERT INTO public."Micro_Journal"(id,album_edition,event_ref,event_type,source_channel,quantity,source_reference,recorded_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[id,s.editionId,eventRef,eventType,sourceChannel,quantity,sourceReference,stamp]);
  for(const [account,debit,credit,balance] of postings)await db.query('INSERT INTO public."Micro_Ledger"(id,album_edition,journal_entry,posting_ref,account,debit_units,credit_units,balance_after,recorded_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[randomUUID(),s.editionId,id,eventRef+':'+account,account,debit,credit,balance,stamp]);
  if(copyNumber!==undefined)await db.query('INSERT INTO public."Micro_Copy_Log"(id,album_edition,event_ref,copy_number,event_type,source_channel,recorded_at) VALUES($1,$2,$3,$4,$5,$6,$7)',[randomUUID(),s.editionId,eventRef,copyNumber,eventType,sourceChannel,stamp]);
+}
+// Modern rooms issue from the already reserved room entrance, never available twice.
+// The full room is checked in one transaction; no partial conversion is accepted.
+async function issueStagedRoom(db,{room,p,s,b,stamp}){
+ const {rows:receipts}=await db.query('SELECT receipt FROM ajine_private.arena_room_entrance_receipts WHERE purchase_order_id=$1 AND album_id=$2 FOR SHARE',[room.purchaseOrderId,p.albumId]);
+ const r=receipts[0]?.receipt;
+ if(receipts.length!==1||r?.schema!=='arena.room-entrance.v1'||r.purchaseOrderId!==room.purchaseOrderId||r.albumId!==p.albumId||r.manifestId!==p.manifestId||!same(s,r.microEdition)||
+  r.roomReady!==true||r.microReserved!==true||r.distributionAuthorized!==false||p.issued!==p.ceiling||r.roomQuantity!==p.ceiling||r.copyRange?.first!==p.first||r.copyRange?.last!==p.last||
+  !Array.isArray(r.products)||r.products.length!==p.entries.length||r.products.some((x,i)=>x.micro?.copyNumber!==p.entries[i].copyNumber||x.micro.editionId!==s.editionId))throw Error('ARENA_MICRO_ENTRANCE_RECEIPT_REQUIRED');
+ const reservations=p.entries.map(a=>arenaStageReserveEntry({purchaseOrderId:room.purchaseOrderId},a.copyNumber));
+ const log=async()=>(await db.query('SELECT event_ref,copy_number,event_type,source_channel FROM public."Micro_Copy_Log" WHERE album_edition=$1 AND copy_number BETWEEN $2 AND $3 ORDER BY copy_number',[s.editionId,p.first,p.last])).rows;
+ const valid=(rows,issued)=>{
+  const entries=[...reservations,...(issued?p.entries:[])],map=new Map(entries.map(e=>[e.eventRef,e]));
+  return rows.length===entries.length&&new Set(rows.map(x=>x.event_ref)).size===entries.length&&rows.every(x=>{const e=map.get(x.event_ref);return e&&x.copy_number===e.copyNumber&&x.event_type===e.eventType&&x.source_channel==='arena';});
+ };
+ const previous=await log(),replay=previous.length===2*p.entries.length;
+ if(!valid(previous,replay))throw Error('ARENA_MICRO_RESERVED_LOG_CONFLICT');
+ for(const e of reservations)await checkExisting(db,s,e);
+ if(!replay){
+  if(b.reserved_copies<p.ceiling)throw Error('ARENA_MICRO_INSUFFICIENT_RESERVED');
+  for(const a of p.entries){
+   b.reserved_copies--;b.issued_copies++;
+   await addEntry(db,s,{...a,quantity:1,sourceChannel:'arena',postings:[['issued',1,0,b.issued_copies],['reserved',0,1,b.reserved_copies]]},stamp);
+  }
+  const {rows}=await db.query('UPDATE public."Micro_Inventory" SET available_copies=$2,issued_copies=$3,reserved_copies=$4,as_of=$5 WHERE id=$1 RETURNING *',[b.id,b.available_copies,b.issued_copies,b.reserved_copies,stamp]);
+  if(rows.length!==1||['available_copies','issued_copies','reserved_copies','held_copies','edition_quantity'].some(k=>rows[0][k]!==b[k]))throw Error('ARENA_MICRO_POST_READBACK_FAILED');
+  await verifyBalances(db,s,rows[0]);
+  if(!valid(await log(),true))throw Error('ARENA_MICRO_POST_READBACK_FAILED');
+ }
+ for(const e of p.entries)await checkExisting(db,s,e,'reserved');
+ return replay;
 }
 // Dedicated idle NFT DB client. Only an independently read, frozen commercial room is accepted.
 // Default rollback; no scheduler calls this until the full drop gate is implemented.
@@ -77,7 +109,7 @@ export async function postArenaMicroRoom(db,{room,dryRun=true,env=process.env}={
   let b=inv[0];
   if(!b){
    // New edition only. Never reconstruct or overwrite existing history.
-   if(p.otherCopies!==0||p.first!==s.firstCopy)throw Error('ARENA_MICRO_OPENING_REVIEW_REQUIRED');
+   if(room.purchaseOrderId||p.otherCopies!==0||p.first!==s.firstCopy)throw Error('ARENA_MICRO_OPENING_REVIEW_REQUIRED');
    const counts=(await db.query(`SELECT (SELECT count(*)::int FROM public."Micro_Journal" WHERE album_edition=$1) AS journal,(SELECT count(*)::int FROM public."Micro_Ledger" WHERE album_edition=$1) AS ledger,(SELECT count(*)::int FROM public."Micro_Copy_Log" WHERE album_edition=$1) AS copies`,[s.editionId])).rows[0];
    if(!counts||Object.values(counts).some(n=>n!==0))throw Error('ARENA_MICRO_OPENING_HISTORY_CONFLICT');
    b={id:randomUUID(),edition_quantity:s.quantity,available_copies:s.quantity,reserved_copies:0,issued_copies:0,held_copies:0};
@@ -85,6 +117,11 @@ export async function postArenaMicroRoom(db,{room,dryRun=true,env=process.env}={
    await db.query('INSERT INTO public."Micro_Inventory"(id,album_edition,edition_quantity,available_copies,reserved_copies,issued_copies,held_copies,as_of) VALUES($1,$2,$3,$3,0,0,0,$4)',[b.id,s.editionId,s.quantity,stamp]);
   }
   await verifyBalances(db,s,b);
+  if(room.purchaseOrderId){
+   const replay=await issueStagedRoom(db,{room,p,s,b,stamp});
+   await db.query(dryRun?'ROLLBACK':'COMMIT');
+   return {albumId:p.albumId,editionId:s.editionId,roomCopies:p.ceiling,issued:p.issued,reserved:p.reserved,balanced:true,replayed:replay,rolledBack:dryRun,inventoryChanged:!dryRun&&!replay,minted:false,fromStagedReservation:true};
+  }
   const prior=(await db.query('SELECT event_ref,copy_number,event_type,source_channel FROM public."Micro_Copy_Log" WHERE album_edition=$1 AND copy_number BETWEEN $2 AND $3 ORDER BY copy_number',[s.editionId,p.first,p.last])).rows;
   const replay=prior.length>0;
   if(replay){
@@ -107,3 +144,4 @@ export async function postArenaMicroRoom(db,{room,dryRun=true,env=process.env}={
   return {albumId:p.albumId,editionId:s.editionId,roomCopies:p.ceiling,issued:p.issued,reserved:p.reserved,balanced:true,replayed:replay,rolledBack:dryRun,inventoryChanged:!dryRun&&!replay,minted:false};
  }catch(error){await db.query('ROLLBACK').catch(()=>{});throw error;}
 }
+

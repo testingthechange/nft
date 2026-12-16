@@ -49,8 +49,39 @@ and the existing campaign and commercial read-only PostgreSQL URLs.
 
 Do not enable live fulfillment yet. This receipt is Macro staging only,
 not a reconciled complete room receipt. The remaining integration must
-connect Micro inventory, bind each staged product to a unique assigned
+connect the room entrance receipt to commercial allocation, bind each staged product to a unique assigned
 album copy, prevent the legacy post-mint path from printing again, and
 publish confirmed two-/three-card ownership artwork only after the drop.
 No mode switch, public sales policy, room expansion or ledger history
 changes are made by this stage.
+
+
+## Room entrance (second guarded stage)
+
+Install the immutable entrance receipt schema:
+```sh
+AJINE_CONFIRM_ARENA_ROOM_ENTRANCE_SCHEMA=YES PGSSLMODE=require \
+node scripts/install-arena-room-entrance-receipts.mjs --apply
+```
+No inventory moves at installation. The conditional room stage is OFF until
+`AJINE_ARENA_ROOM_STAGE_ENABLED=true` in addition to the Macro PO gates.
+It verifies the committed Macro receipt and root/official journal evidence,
+locks the Edition, checks that the commercial reserved copy range has no
+registrations, and matches each existing Macro product privately to one
+album copy. The configured Micro rarity and edition are frozen in that
+package; the bonus stays paired with its base card. A 500-seat room moves
+500 Micro copies from available to reserved (500 debits and 500 credits),
+with 490 ordinary products and 10 three-card products. The receipt commits
+in the same Micro transaction. If this stage fails, the prior Macro receipt
+remains staged and the room must be retried, not reprinted.
+
+After separately authorized commercial assignment and registration, the
+existing paid-room Micro accounting now moves those exact reservations
+from reserved to issued, never deducting available a second time. This
+transition remains operator guarded until the downstream drop worker is
+connected. It also supplies the frozen rarity for Album Back generation.
+
+Room entrance is a complete serialized product manifest with Macro artwork
+hashes, not rendered album artwork, customer ownership or NFT metadata.
+Do not enable the workers yet: the commercial receipt gate, customer
+distribution and Polygon package verification still need to be connected.

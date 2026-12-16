@@ -138,7 +138,7 @@ test('only fixed sold-out sealed PO is eligible; expansion and partial sales sta
 });
 test('authoritative PO reader uses read-only transaction and confirms paid slots',async()=>{
  const room=sealedRoom(50),o=room.order;
- let bad=false,prior=false;const commands=[];
+ let bad=false,prior=false,roomCopies=0;const commands=[];
  const db={async query(q,p=[]){commands.push(q);
   const rows=r=>({rows:r});
   if(q.startsWith('BEGIN')||q==='COMMIT'||q==='ROLLBACK')return rows([]);
@@ -148,12 +148,15 @@ test('authoritative PO reader uses read-only transaction and confirms paid slots
   if(q.includes('SELECT s.slot_number,o.order_id'))return rows(o.paidSlots.map((s,i)=>({slot_number:s.slotNumber,order_id:bad&&i===0?'different':s.orderId})));
   if(q.includes('SELECT count(*)::int AS n'))return rows([{n:50}]);
   if(q.includes('drop_allocations'))return rows(prior?[{}]:[]);
+  if(q.includes('FROM public.ajine_sandbox_registrations'))return rows([{room_copies:roomCopies,other_copies:2}]);
   throw Error(q);
  }};
  assert.deepEqual(await readSealedArenaPurchaseOrder(db,'share_123'),room);
  assert.equal(commands[0],'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
  bad=true;await assert.rejects(readSealedArenaPurchaseOrder(db,'share_123'),/PAID_READBACK/);
  bad=false;prior=true;await assert.rejects(readSealedArenaPurchaseOrder(db,'share_123'),/ALREADY_ALLOCATED/);
+ prior=false;assert.deepEqual((await readSealedArenaPurchaseOrder(db,'share_123',{withMicroEvidence:true})).microEvidence,{roomCopies:0,otherCopies:2});
+ roomCopies=1;await assert.rejects(readSealedArenaPurchaseOrder(db,'share_123',{withMicroEvidence:true}),/MICRO_ROOM_COPY_CONFLICT/);
 });
 test('500 sold-out positions stage 490 original and 10 paired products, 510 balanced prints in one commit; replay never draws again',async()=>{
  const source=sealedRoom(),db=makeDb({room:source,stockPerRelease:100});
@@ -192,3 +195,4 @@ test('disabled worker cannot commit and conflicting previous receipt holds befor
  await assert.rejects(stageArenaMacroPurchaseOrder(db,{source,...stageOptions}),/REPLAY_CONFLICT/);
  assert.equal(db.journal.length,51);assert.equal(db.registry.length,1);
 });
+
