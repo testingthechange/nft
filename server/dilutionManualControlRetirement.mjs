@@ -19,3 +19,12 @@ export function planDilutionManualControlRetirement(rows){
  throw Error('DILUTION_MANUAL_CONTROL_REVIEW_REQUIRED');
  return {active:r.status==='active'?1:0,found:1,ids:r.status==='active'?[r.id]:[]};
 }
+
+// Restoration is independent of Arena and must use the exact saved control.
+// If the record is missing or another flow conflicts, stop rather than creating
+// a duplicate or activating a different operation.
+export function planIndependentDilutionControlRestore(rows){
+ const existing=planDilutionManualControlRetirement(rows);
+ if(existing.found!==1)throw Error('DILUTION_SAVED_CONTROL_REQUIRED');
+ return {found:1,active:existing.active,reactivate:existing.active===0?[dilutionManualControl.id]:[]};
+}

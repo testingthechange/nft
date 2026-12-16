@@ -22,12 +22,13 @@ const [{prepareScheduledArenaPurchaseOrder},{sealArenaPurchaseOrder},{freezeSche
 const share='share_987654321',albumId='ALBUM-BETA-'+share,manifestId='MOCK-ONLY-MANIFEST';
 const edition={editionId:987654321,editionNumber:1,quantity:20000,firstCopy:1,lastCopy:20000,backsideColor:'#E5E7EB'};
 const secret='MOCK-ONLY-NOT-A-CREDENTIAL-'.repeat(3);
-const poTerms={currency:'usd',priceCents:2500,capacity:500,ceiling:500,firstCopyNumber:1,lastCopyNumber:500,microEdition:edition};
 const mockPaid=Array.from({length:350},(_,i)=>({slot_number:i+1,order_id:'mock-order-'+(i+1),customer_id:'mock-customer-'+(i+1),stripe_payment_intent:'pi_mock_'+(i+1)}));
 
 // Simulated SQL adapter. The real scheduled cycle, freeze and PO builder/writer
 // execute against it; unexpected statements (including allocation writes) fail.
-function createDropFixture(){
+function createDropFixture({fixtureShare=share,fixtureManifestId=manifestId,fixtureEdition=edition}={}){
+ const share=fixtureShare,albumId='ALBUM-BETA-'+share,manifestId=fixtureManifestId,edition=fixtureEdition;
+ const poTerms={currency:'usd',priceCents:2500,capacity:500,ceiling:500,firstCopyNumber:edition.firstCopy,lastCopyNumber:edition.firstCopy+499,microEdition:edition};
  let due=false,ambiguous=false,paid=[],pending=10,prior,poWrites=0;
  const calls=[];
  let ledger={album_id:albumId,manifest_id:manifestId,capacity:500,ceiling:500,price_cents:2500,micro_edition_snapshot:edition,reservations_frozen_at:null,arena_purchase_order:null};
@@ -58,7 +59,7 @@ function createDropFixture(){
  const reconcile=async(_,locked)=>{
   assert.equal(locked.albumId,albumId);assert.ok(ledger.reservations_frozen_at);
   if(ambiguous)return {ready:false,held:1,confirmed:0,released:0};
-  paid=mockPaid;const released=pending;pending=0;
+  paid=mockPaid.map(p=>({...p,order_id:share+'-'+p.order_id}));const released=pending;pending=0;
   return {ready:true,held:0,confirmed:paid.length,released};
  };
  return {calls,db,go:()=>prepareScheduledArenaPurchaseOrder(db,share,{readSchedule,freeze:freezeScheduledAlbumArena,reconcile,sealOrder:sealArenaPurchaseOrder}),
@@ -68,7 +69,8 @@ function createDropFixture(){
 
 // Mock Micro pre-assignment room supply. The real per-copy Micro posting is
 // deliberately downstream of confirmed assignments, not invoked at entrance.
-function stageMicro(po){
+function stageMicro(po,expectedEdition=edition){
+ const edition=expectedEdition;
  assert.deepEqual(po.microEdition,edition);
  const {first,last}=po.reservedCopyRange,quantity=last-first+1;
  assert.equal(quantity,po.roomCapacity);assert.equal(quantity,po.reservedCopyQuantity);
@@ -110,12 +112,12 @@ function applyDilution(stock,plan){
  assert.equal(debits,credits);assert.equal(debits,100);
  return {inventory,replacement,summary:{before:stock.length,commonRootsRemoved:plan.sourceUnits,replacementSerialsLoaded:plan.returnedUnits,after:inventory.length,debits,credits,balanced:true}};
 }
-function stageDilution(){
+function stageDilution(stock=rootStock){
  const roots=chooseUnusedCommonRoots(ranges,[],100,()=>0);
  const plan=buildSerialDilutionPlan({requestId:1,collectionCode:'MOCK-COLLECTION',quantity:100,blueprint,sourceCards:roots});
  assert.equal(new Set(plan.pairs.map(p=>p.sourceSerial)).size,100);
  assert.equal(new Set(plan.pairs.map(p=>p.destinationSerial)).size,100);
- const output=applyDilution(rootStock,plan);
+ const output=applyDilution(stock,plan);
  assert.throws(()=>applyDilution(output.inventory,plan),/Dilution source missing/);
  return {...output,plan};
 }
@@ -146,14 +148,17 @@ function gateEntrance(po,micro,dilution,result,stock){
   inventoryChanged:false,customerAssigned:false,minted:false,dispatchAuthorized:false};
 }
 
-test('scheduled drop → frozen PO → Micro room → dilution → Macro/Second Chance → entrance, with replay',async t=>{
+test('independent dilution completes BEFORE the scheduled drop; existing stock fills the PO and room entrance with replay',async t=>{
+ // A global collection exchange already completed before any Arena is due.
+ // The scheduled drop does not call stageDilution or require a dilution request.
+ const dilution=stageDilution();
+ const macro=createMockMacroFulfillment({inventory:dilution.inventory,secret,random:()=>0});
  const drop=createDropFixture();
- assert.deepEqual(await drop.go(),{status:'waiting'});assert.equal(drop.calls.length,0);
+ assert.deepEqual(await drop.go(),{status:'waiting'});assert.equal(drop.calls.length,0);assert.equal(macro.summary().requests,0);
  drop.due();const status=await drop.go();assert.equal(status.status,'purchase_order_ready');
  const po=drop.po();assert.equal(po.paidQuantity,350);assert.equal(po.unpaidRoomQuantity,150);
  assert.equal(drop.writes(),1);assert.equal((await drop.go()).replay,true);assert.deepEqual(drop.po(),po);assert.equal(drop.writes(),1);
- const micro=stageMicro(po),dilution=stageDilution();
- const macro=createMockMacroFulfillment({inventory:dilution.inventory,secret,random:()=>0});
+ const micro=stageMicro(po);
  const calls=[];
  const requestMacro=async req=>{calls.push([req.count,req.selection]);return macro.requestMacro(req);};
  const output=await executeMockArenaPurchaseOrder({orderId:po.purchaseOrderId,secret,requestMacro});
@@ -161,7 +166,7 @@ test('scheduled drop → frozen PO → Micro room → dilution → Macro/Second 
  const receipt=gateEntrance(po,micro,dilution,output,macro.summary());
  const replay=await executeMockArenaPurchaseOrder({orderId:po.purchaseOrderId,secret,requestMacro:macro.requestMacro});
  assert.deepEqual(replay,output);assert.deepEqual(gateEntrance(po,micro,dilution,replay,macro.summary()),receipt);
- t.diagnostic(JSON.stringify({...receipt,replay:{poWrites:drop.writes(),macroRequests:macro.summary().requests,duplicateCards:0,dilutionDoubleLoadRejected:true}}));
+ t.diagnostic(JSON.stringify({...receipt,dilutionCompletedBeforeDrop:true,arenaTriggeredDilution:false,replay:{poWrites:drop.writes(),macroRequests:macro.summary().requests,duplicateCards:0,dilutionDoubleLoadRejected:true}}));
 });
 test('unsettled payment or changed Edition prevents PO and downstream stages',async()=>{
  const held=createDropFixture();held.due();held.hold();assert.deepEqual(await held.go(),{status:'held'});assert.equal(held.po(),null);
@@ -178,4 +183,34 @@ test('insufficient third Macro batch and duplicate references prevent room entra
  await assert.rejects(executeMockArenaPurchaseOrder({orderId:'mock-duplicate',secret,requestMacro:async req=>{
   const batch=await duplicate.requestMacro(req);return req.selection==='normal'&&req.count===490?{...batch,cards:[batch.cards[0],batch.cards[0],...batch.cards.slice(2)]}:batch;
  }}),/DUPLICATE_ORIGINAL_MACRO_CARD/);
+});
+
+test('two different scheduled rooms consume shared previously diluted Macro inventory without another dilution',async t=>{
+ // This is one independent, global collection exchange before either drop.
+ const sharedStock=[...rootStock,...Array.from({length:500},(_,i)=>({serial:'MOCK-ADDITIONAL-'+i,rarity:'Common'}))];
+ const dilution=stageDilution(sharedStock);
+ const macro=createMockMacroFulfillment({inventory:dilution.inventory,secret,random:()=>0});
+ const first=createDropFixture();
+ const nextEdition={...edition,editionId:987654322,editionNumber:2,firstCopy:20001,lastCopy:40000};
+ const second=createDropFixture({fixtureShare:'share_987654322',fixtureManifestId:'MOCK-ONLY-SECOND-MANIFEST',fixtureEdition:nextEdition});
+ for(const drop of [first,second])assert.deepEqual(await drop.go(),{status:'waiting'});
+ assert.equal(macro.summary().requests,0);
+ first.due();assert.equal((await first.go()).status,'purchase_order_ready');
+ const firstPO=first.po(),firstMicro=stageMicro(firstPO);
+ const firstOutput=await executeMockArenaPurchaseOrder({orderId:firstPO.purchaseOrderId,secret,requestMacro:macro.requestMacro});
+ assert.equal(gateEntrance(firstPO,firstMicro,dilution,firstOutput,macro.summary()).roomEntrance.green,true);
+ assert.deepEqual(await second.go(),{status:'waiting'});
+ second.due();assert.equal((await second.go()).status,'purchase_order_ready');
+ const secondPO=second.po(),secondMicro=stageMicro(secondPO,nextEdition);
+ assert.notEqual(firstPO.purchaseOrderId,secondPO.purchaseOrderId);
+ const secondOutput=await executeMockArenaPurchaseOrder({orderId:secondPO.purchaseOrderId,secret,requestMacro:macro.requestMacro});
+ const refs=result=>result.roomProducts.flatMap(p=>p.kind==='original'?[p.macroCardRef]:[p.baseCardRef,p.bonusCardRef]);
+ assert.equal(secondOutput.roomProducts.length,secondMicro.copies.length);
+ assert.equal(secondOutput.roomProducts.filter(p=>p.kind==='second_chance').length,10);
+ assert.equal(new Set([...refs(firstOutput),...refs(secondOutput)]).size,1020);
+ const converted=new Set(dilution.replacement.map(c=>ref(c.serial)));
+ assert.equal(refs(secondOutput).filter(r=>converted.has(r)).length,0); // no room-specific dilution requirement
+ assert.deepEqual(macro.summary(),{remaining:480,reserved:1020,requests:6,mock:true,liveInventoryChanged:false});
+ assert.equal(dilution.summary.before,dilution.summary.after);
+ t.diagnostic(JSON.stringify({mode:'MOCK_ONLY',independentDilutionExchanges:1,arenaPurchaseOrders:2,roomPositions:1000,macroCardsStaged:1020,macroStockRemaining:480,secondRoomTriggeredDilution:false,duplicateCards:0,inventoryChanged:false}));
 });
