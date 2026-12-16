@@ -13,6 +13,7 @@ const WIDTHS = {
 const KNOWN = {
   'STREET-PHARAOHS': 'Collection 1 — Street Pharaohs',
   'SANDBOX-PHARAOHS': 'Collection 2 — Sandbox Pharaohs',
+  'SLAB': 'Collection 3 — Slab',
 };
 
 export function characterView(group) {
