@@ -1,5 +1,6 @@
 import {readVerifiedBetaRegistration} from './pipeline1BetaNftRegistrationEvidence.mjs';
 import {confirmStandardMacroRequest} from './standardConfirmedMacroRequest.mjs';
+import {deliverStandardPermanentArtifact} from './standardPermanentArtifactDelivery.mjs';
 import {registerStandardAssembly} from './standardAssemblyOrchestration.mjs';
 
 // Dedicated NFT client. No mint or delivery authorization.
@@ -9,7 +10,9 @@ export async function runStandardPremintPipeline(db,{registrationId,env=process.
  if(!development&&!live)throw Error('STANDARD_PREMINT_DISABLED');
  const verifiedRegistration=await receiveStandardRegistration(db,{registrationId,env});
  const confirmedAssignment=await confirmStandardMacroRequest(db,{verifiedRegistration});
- return registerStandardAssembly(db,{verifiedRegistration,confirmedAssignment});
+ const assembly=await registerStandardAssembly(db,{verifiedRegistration,confirmedAssignment});
+ if(live){const delivery=await deliverStandardPermanentArtifact(db,{registrationId,env});if(delivery.delivered!==true)throw Error('PERMANENT_ARTIFACT_DELIVERY_REQUIRED');}
+ return assembly;
 }
 
 export async function receiveStandardRegistration(db,{registrationId,env=process.env}={}){
@@ -29,3 +32,4 @@ export async function receiveStandardRegistration(db,{registrationId,env=process
  }catch(e){await db.query('ROLLBACK');throw e;}
  return {verified:true,record};
 }
+
