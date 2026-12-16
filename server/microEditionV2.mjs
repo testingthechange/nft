@@ -2,19 +2,21 @@ import {randomUUID} from 'node:crypto';
 const ALBUM='ALBUM-BETA-share_475784';
 // Do not reinterpret legacy NFTs or use the global mystery edition.
 export function requireMicroEdition(e){
- if(e?.albumId!==ALBUM)return null;
+ const snapshot=e?.microEdition;
+ if(!snapshot&&e?.albumId!==ALBUM)return null;
  const n=Number(/^COPY-BETA-([1-9][0-9]*)$/.exec(e.copyNumber||'')?.[1]);
  if(!Number.isSafeInteger(n))throw Error('MICRO_COPY_INVALID');
- if(n<=28)return null;
- const s=e.microEdition;
- if(!s||!Number.isSafeInteger(s.editionId)||s.editionId<1||s.editionNumber!==1||s.quantity!==20000||s.firstCopy!==1||s.lastCopy!==20000||n>s.lastCopy||!/^#[0-9a-f]{6}$/i.test(s.backsideColor)||!/^\d+$/.test(e.registrationId||''))throw Error('MICRO_EDITION_EVIDENCE_REQUIRED');
+ if(!snapshot&&e.albumId===ALBUM&&n<=28)return null;
+ const s=snapshot;
+ if(!s||!/^ALBUM-BETA-share_[0-9]+$/.test(e.albumId)||!['editionId','editionNumber','quantity','firstCopy','lastCopy'].every(k=>Number.isSafeInteger(s[k])&&s[k]>0)||s.lastCopy-s.firstCopy+1!==s.quantity||n<s.firstCopy||n>s.lastCopy||!/^#[0-9a-f]{6}$/i.test(s.backsideColor)||!/^\d+$/.test(e.registrationId||''))throw Error('MICRO_EDITION_EVIDENCE_REQUIRED');
  return Object.freeze({...s,copyNumber:n});
 }
 export function publicMicroEdition(s){
  return s?Object.freeze({number:s.editionNumber,quantity:s.quantity,copyNumber:s.copyNumber-s.firstCopy+1,backsideColor:s.backsideColor}):null;
 }
+export function microEditionLabel(n){return n===1?'Edition I':n===2?'Edition II':n===3?'Edition III':'Edition '+n;}
 export function microAlbumBackRule(e,s){
- return {album_id:e.albumId,enabled:true,rules_version:'micro-edition-v2:'+s.editionId,edition:'Edition I',rarity:'Common',background_color_name:'Edition color',background_color_hex:s.backsideColor,text_color_hex:'#222222',start_copy:s.firstCopy,end_copy:s.lastCopy,edition_quantity:s.quantity,design_template:'beta-back-v1'};
+ return {album_id:e.albumId,enabled:true,rules_version:'micro-edition-v2:'+s.editionId,edition:microEditionLabel(s.editionNumber),rarity:'Common',background_color_name:'Edition color',background_color_hex:s.backsideColor,text_color_hex:'#222222',start_copy:s.firstCopy,end_copy:s.lastCopy,edition_quantity:s.quantity,design_template:'beta-back-v1'};
 }
 const ref=e=>'micro-v2:commercial-registration:'+e.registrationId;
 async function open(env){
@@ -50,7 +52,7 @@ export async function postMicroStandard(e,{env=process.env,connect=()=>open(env)
  const b=rows[0];
  if(rows.length!==1||b.edition_quantity!==s.quantity||b.reserved_copies!==0||b.held_copies!==0||b.available_copies+b.issued_copies!==s.quantity)throw Error('MICRO_INVENTORY_CONFLICT');
  if(await existing(db,e,s)){await db.query('COMMIT');return s;}
- if(b.issued_copies+1!==s.copyNumber||b.available_copies<1)throw Error('MICRO_ISSUE_SEQUENCE_WAIT');
+ if(b.issued_copies+1!==s.copyNumber-s.firstCopy+1||b.available_copies<1)throw Error('MICRO_ISSUE_SEQUENCE_WAIT');
  const id=randomUUID(),stamp=new Date(),event=ref(e);
  await db.query('INSERT INTO public."Micro_Journal"(id,album_edition,event_ref,event_type,source_channel,quantity,source_reference,recorded_at) VALUES($1,$2,$3,$4,$5,1,$6,$7)',[id,s.editionId,event,'standard_issued','standard','commercial_sandbox_registration:'+e.registrationId,stamp]);
  for(const [account,debit,credit,balance] of [['issued',1,0,b.issued_copies+1],['available',0,1,b.available_copies-1]]){
@@ -58,7 +60,7 @@ export async function postMicroStandard(e,{env=process.env,connect=()=>open(env)
  }
  await db.query('INSERT INTO public."Micro_Copy_Log"(id,album_edition,event_ref,copy_number,event_type,source_channel,recorded_at) VALUES($1,$2,$3,$4,$5,$6,$7)',[randomUUID(),s.editionId,event,s.copyNumber,'standard_issued','standard',stamp]);
  const updated=await db.query('UPDATE public."Micro_Inventory" SET available_copies=available_copies-1,issued_copies=issued_copies+1,as_of=$2 WHERE id=$1 RETURNING available_copies,issued_copies',[b.id,stamp]);
- if(updated.rows[0]?.issued_copies!==s.copyNumber||updated.rows[0]?.available_copies!==s.quantity-s.copyNumber||!await existing(db,e,s))throw Error('MICRO_POST_READBACK_FAILED');
+ if(updated.rows[0]?.issued_copies!==s.copyNumber-s.firstCopy+1||updated.rows[0]?.available_copies!==s.quantity-(s.copyNumber-s.firstCopy+1)||!await existing(db,e,s))throw Error('MICRO_POST_READBACK_FAILED');
  await db.query('COMMIT');return s;
  }catch(error){await db.query('ROLLBACK').catch(()=>{});throw error;}
  finally{await db.end();}
@@ -69,6 +71,7 @@ export async function readPostedMicroEdition(e,{env=process.env,connect=()=>open
  try{
  await db.query('BEGIN READ ONLY');
  if((await db.query('SELECT current_database() AS name')).rows[0]?.name!=='ajine_nft_postgres')throw Error('DATABASE_IDENTITY_MISMATCH');
+ await verifyEdition(db,e,s);
  if(!await existing(db,e,s))throw Error('MICRO_LEDGER_POST_REQUIRED');
  return s;
  }finally{await db.end();}

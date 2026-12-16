@@ -1,5 +1,5 @@
 import pg from 'pg';
-import {postMicroStandard,microAlbumBackRule} from './microEditionV2.mjs';
+import {postMicroStandard,microAlbumBackRule,microEditionLabel} from './microEditionV2.mjs';
 import {readVerifiedBetaRegistration} from './pipeline1BetaNftRegistrationEvidence.mjs';
 import {gatherAlbumBackPreview} from './albumBackPreview.mjs';
 import {storeAlbumBack} from './albumBackRegistry.mjs';
@@ -32,7 +32,7 @@ export async function processAlbumBackRegistration(registrationId,{env=process.e
  if(!row){
  let rules=edition?[microAlbumBackRule(e,edition)]:await read('Album_Edition_Rules',{'filter[album_id][_eq]':e.albumId,'filter[enabled][_eq]':'true',limit:'100'},token);
  // Temporary, explicitly scoped Standard test copy; configured rules always win.
- if(!rules.length&&e.albumId==='ALBUM-BETA-share_124378'&&e.registrationId==='33'&&e.copyNumber==='COPY-BETA-1'){
+ if(!edition&&!rules.length&&e.albumId==='ALBUM-BETA-share_124378'&&e.registrationId==='33'&&e.copyNumber==='COPY-BETA-1'){
  rules=[{album_id:e.albumId,enabled:true,rules_version:'standard-test-preview-v1',edition:'Edition I',rarity:'Common',background_color_name:'Light Grey',background_color_hex:'#E5E7EB',text_color_hex:'#222222',start_copy:1,end_copy:1,design_template:'beta-back-v1'}];
  }
  if(!rules.length||rules.length>=100||rules.some(r=>r.campaign_id))throw Error('ARTWORK_RULES_UNAVAILABLE');
@@ -41,7 +41,7 @@ export async function processAlbumBackRegistration(registrationId,{env=process.e
  row=(await store({verifiedRegistration,preview},{token})).record;
  }
  if(row.registration_id!==e.registrationId||row.album_id!==e.albumId||row.copy_number!==e.copyNumber)throw Error('ARTWORK_IDENTITY_MISMATCH');
- if(edition&&(row.rules_version!=='micro-edition-v2:'+edition.editionId||row.edition!=='Edition I'||row.background_color_hex!==edition.backsideColor.toUpperCase()))throw Error('MICRO_ALBUM_BACK_MISMATCH');
+ if(edition&&(row.rules_version!=='micro-edition-v2:'+edition.editionId||row.edition!==microEditionLabel(edition.editionNumber)||row.background_color_hex!==edition.backsideColor.toUpperCase()))throw Error('MICRO_ALBUM_BACK_MISMATCH');
  buildAlbumBackReturn(row);
  return deliver(row,{env});
 }
