@@ -233,3 +233,28 @@ test('committed Macro PO feeds the existing 500 paid slots once, including intac
  await assert.rejects(postReconciledArenaMicroRoom({}, {},o.albumId,{...opts,readMacro:async()=>({...summary,macroReady:false})}),/MACRO_PO_REQUIRED/);
  assert.equal(calls.length,1);assert.equal(db.journal.length,510);assert.equal(db.receipts.length,1);
 });
+
+test('two scoped 25-seat paid orders authorize exactly 49 originals plus one pair',async()=>{
+ const {createHash}=await import('node:crypto');
+ const room=sealedRoom(50),o=room.order,users=['user_test1','user_test2'];
+ const {purchaseOrderId,...base}=o;
+ const payload={...base,paidSlots:base.paidSlots.map((s,i)=>({...s,orderId:'order-'+Math.floor(i/25)}))};
+ const order={...payload,purchaseOrderId:'arena-po-'+createHash('sha256').update(JSON.stringify(payload)).digest('hex')};
+ let scope=users;const paid=order.paidSlots.map((x,i)=>({slot_number:x.slotNumber,order_id:x.orderId,customer_id:users[Math.floor(i/25)]}));
+ const db={async query(q){
+  const rows=r=>({rows:r});
+  if(q.startsWith('BEGIN')||q==='COMMIT'||q==='ROLLBACK')return rows([]);
+  if(q.includes('current_database'))return rows([{name:'directus_h9v5'}]);
+  if(q.includes('FROM public.ajine_album_arena_ledger'))return rows([{album_id:o.albumId,manifest_id:o.manifestId,capacity:50,ceiling:50,price_cents:2500,reservations_frozen_at:o.frozenAt,micro_edition_snapshot:o.microEdition,arena_purchase_order:order,sandbox_test_buyer_ids:scope}]);
+  if(q.includes('FILTER(WHERE'))return rows([{pending:0,paid:2}]);
+  if(q.includes('SELECT s.slot_number,o.order_id'))return rows(paid);
+  if(q.includes('SELECT count(*)::int AS n'))return rows([{n:50}]);
+  if(q.includes('drop_allocations'))return rows([]);
+  throw Error(q);
+ }};
+ const source=await readSealedArenaPurchaseOrder(db,'share_123');
+ assert.deepEqual(planSealedArenaPurchaseOrder(source.order),{roomQuantity:50,originalCount:49,secondChanceCount:1,macroQuantity:51});
+ const staged=await stageArenaMacroPurchaseOrder(makeDb({room:source,stockPerRelease:100}),{source,secret});
+ assert.equal(staged.rolledBack,true);assert.equal(staged.journal.debits,51);assert.equal(staged.journal.credits,51);
+ scope=null;await assert.rejects(readSealedArenaPurchaseOrder(db,'share_123'),/PAID_READBACK_MISMATCH/);
+});
