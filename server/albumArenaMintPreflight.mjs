@@ -1,20 +1,24 @@
 import pg from 'pg';
 import {Contract,JsonRpcProvider} from 'ethers';
 import {readCommercialPreprintRegistration} from './nftCommercialPreprintEvidence.mjs';
+import {verifyArenaMintEditionTarget} from './arenaMintEditionTarget.mjs';
 import {buildFirstBetaMetadata} from './nftBetaMetadataEndpoint.mjs';
 export async function prepareArenaMint({registrationId,env=process.env}={}){
- const id=String(registrationId??'');
- if(!/^[1-9][0-9]*$/.test(id)||!env.AJINE_COMMERCIAL_READONLY_DATABASE_URL)throw Error('ARENA_MINT_INPUT_INVALID');
+ const id=String(registrationId??''),share=env.AJINE_ALBUM_ARENA_MINT_SHARE;
+ if(!/^[1-9][0-9]*$/.test(id)||!/^share_[0-9]+$/.test(share??'')||!env.AJINE_COMMERCIAL_READONLY_DATABASE_URL)throw Error('ARENA_MINT_INPUT_INVALID');
  const db=new pg.Client({connectionString:env.AJINE_COMMERCIAL_READONLY_DATABASE_URL,connectionTimeoutMillis:5000,statement_timeout:7000});
  await db.connect();
+ let row;
  try{
  await db.query('BEGIN READ ONLY');
  if((await db.query('SELECT current_database() AS name')).rows[0]?.name!=='directus_h9v5')throw Error('DATABASE_IDENTITY_MISMATCH');
- const {rows}=await db.query("SELECT id FROM public.ajine_sandbox_registrations WHERE id::text=$1 AND share_id='share_778187' AND arena_slot_number>0 AND arena_gathering_inspected_at IS NOT NULL",[id]);
+ const {rows}=await db.query("SELECT r.id,r.share_id,r.copy_number,r.arena_slot_number,r.micro_edition_snapshot,p.manifest_id,p.release_type FROM public.ajine_sandbox_registrations r JOIN LATERAL (SELECT \"publishId\" AS manifest_id,release_type FROM public.player_manifests WHERE share_id=r.share_id ORDER BY id DESC LIMIT 1) p ON true WHERE r.id::text=$1 AND r.share_id=$2 AND r.arena_slot_number>0 AND r.arena_gathering_inspected_at IS NOT NULL",[id,share]);
  if(rows.length!==1)throw Error('ARENA_GATHERING_NOT_CONFIRMED');
+ row=rows[0];
  }finally{await db.end();}
  const e=await readCommercialPreprintRegistration(id,{env});
- if(e.verified!==true||e.registrationVerified!==true||e.paymentRecordMatched!==true||e.ownershipVerified!==true||e.registrationId!==id||e.albumId!=='ALBUM-BETA-share_778187'||!/^COPY-BETA-[1-3]$/.test(e.copyNumber))throw Error('ARENA_MINT_EVIDENCE_INVALID');
+ verifyArenaMintEditionTarget(e,row,{share,registrationId:id});
+ // Metadata remains held until the actual reconciled mystery package exists.
  const metadata=await buildFirstBetaMetadata({registrationId:id,env,readRegistration:async()=>e});
  if(metadata.registrationId!==id||metadata.albumId!==e.albumId||metadata.copyNumber!==e.copyNumber)throw Error('ARENA_METADATA_MISMATCH');
  if(env.AJINE_AMOY_NFT_CONTRACT?.toLowerCase()!=='0xa8d7598d2be127727f15667f4f5b4773ff1ec361')throw Error('BURNABLE_CONTRACT_REQUIRED');
