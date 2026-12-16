@@ -17,7 +17,7 @@ export async function readVerifiedBetaRegistration({registrationId,env=process.e
    const name=(await client.query('SELECT current_database() AS name')).rows[0]?.name;
    if(name!=='directus_h9v5')throw Error('DATABASE_IDENTITY_MISMATCH');
    const rows=(await client.query(
-     'SELECT id,share_id,copy_number,clerk_user_id,transaction_number,order_number,amount_cents,stripe_session_id FROM public.ajine_sandbox_registrations WHERE id::text=$1',
+     'SELECT id,share_id,copy_number,clerk_user_id,transaction_number,order_number,amount_cents,stripe_session_id,to_jsonb(ajine_sandbox_registrations)->\'micro_edition_snapshot\' AS micro_edition_snapshot FROM public.ajine_sandbox_registrations WHERE id::text=$1',
      [regId])).rows;
    if(rows.length!==1)throw Error('REGISTRATION_NOT_FOUND');
    const reg=rows[0];
@@ -38,6 +38,7 @@ export async function readVerifiedBetaRegistration({registrationId,env=process.e
    return Object.freeze({verified:true,source:'commercial-postgres-readback',
      registrationVerified:true,paymentRecordMatched:true,ownershipVerified:true,
      registrationId:identity.registrationId,albumId:identity.albumId,copyNumber:identity.copyNumber,
+     ...(reg.micro_edition_snapshot?{microEdition:reg.micro_edition_snapshot}:{}),
      registeredOwnerId:reg.clerk_user_id,purchaseTransactionId:reg.transaction_number,
      orderNumber:reg.order_number,pricePaidCents:Number(reg.amount_cents),currency:'USD',
      registrationDate:new Date(owned[0].registered_at).toISOString()});
@@ -82,3 +83,4 @@ export async function readLatestVerifiedBetaRegistration({env=process.env,connec
  }
  throw Error('NO_VERIFIED_SANDBOX_REGISTRATION');
 }
+
