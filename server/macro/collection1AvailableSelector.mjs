@@ -3,7 +3,8 @@ import {randomInt} from 'node:crypto';
 // Called inside the Macro print transaction, under its advisory lock.
 // Draw from the complete remaining inventory; never silently change odds
 // by excluding releases with missing artwork.
-export async function selectAvailableCollection1Candidate({db,random=randomInt}={}){
+export async function selectAvailableCollection1Candidate({db,random=randomInt,selection='normal'}={}){
+ if(!['normal','common'].includes(selection))throw Error('MACRO_SELECTION_MODE_INVALID');
  const {rows}=await db.query(`SELECT j.release_code,j.character_code,j.rarity_tier,j.serial_prefix,
  j.first_serial,j.last_serial,b.on_hand_units
  FROM ajine_private.collection1_inventory_journal j
@@ -22,9 +23,12 @@ export async function selectAvailableCollection1Candidate({db,random=randomInt}=
  ranges.push({r,first,last,used,count});total+=count;
  }
  if(!Number.isSafeInteger(total)||total<1||total>40000000)throw Error('MACRO_CAPACITY_INVALID');
- let ticket=random(total);
- if(!Number.isSafeInteger(ticket)||ticket<0||ticket>=total)throw Error('MACRO_RANDOM_INVALID');
- for(const {r,first,last,used,count} of ranges){
+ const eligible=ranges.filter(({r})=>selection==='normal'||r.rarity_tier==='Common');
+ const eligibleTotal=eligible.reduce((sum,r)=>sum+r.count,0);
+ if(!eligibleTotal)throw Error('MACRO_ELIGIBLE_STOCK_EXHAUSTED');
+ let ticket=random(eligibleTotal);
+ if(!Number.isSafeInteger(ticket)||ticket<0||ticket>=eligibleTotal)throw Error('MACRO_RANDOM_INVALID');
+ for(const {r,first,last,used,count} of eligible){
  if(ticket>=count){ticket-=count;continue;}
  let sequence=first+ticket;
  for(const n of used){if(n>sequence)break;sequence++;}
@@ -33,3 +37,4 @@ export async function selectAvailableCollection1Candidate({db,random=randomInt}=
  }
  throw Error('MACRO_SELECTION_INVALID');
 }
+
