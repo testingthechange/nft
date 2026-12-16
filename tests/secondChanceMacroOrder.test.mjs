@@ -18,6 +18,10 @@ const makeDb=()=>{
  if(q==='ROLLBACK'){({journal,registry}=snapshot);snapshot=null;return rows([])}
  if(q.includes('pg_advisory_xact_lock'))return rows([]);
  if(q.includes('FROM public."AJINE_Second_Chance_Registry"'))return rows(registry.filter(r=>r.macro_request_id===p[0]));
+ if(q.includes('macro_official_journal')){
+  const j=journal.filter(r=>r.source_reference.startsWith(p[0]));
+  return rows(['base','bonus'].map(kind=>{const n=j.filter(r=>r.source_reference.includes(':'+kind+':')).length;return {event_type:'SECOND_CHANCE_'+kind.toUpperCase()+'_CONFIRMED',lines:n*2,debits:n,credits:n};}));
+ }
  if(q.includes('left(source_reference'))return rows(journal.filter(r=>r.source_reference.startsWith(p[0])));
  if(q.includes('JOIN ajine_private.collection1_inventory_balances'))return rows(releases.map(r=>({...r,on_hand_units:30-journal.filter(j=>j.release_code===r.release_code).length})));
  if(q.includes('ORDER BY card_serial_id'))return rows(journal.filter(j=>j.release_code===p[0]).sort((a,b)=>a.card_serial_id.localeCompare(b.card_serial_id)));
@@ -38,6 +42,7 @@ const makeDb=()=>{
  }
  if(q.includes('INSERT INTO public."AJINE_Second_Chance_Registry"')){
   const [second_chance_id,macro_request_id,original_mystery_card_id,reward_mystery_card_id,macro_allocation_ref,reward_rarity]=p;
+  if(macro_request_id.includes(':ROLLBACK-'))assert.ok(Number.isInteger(p[6])&&p[6]<0);else assert.equal(p.length,6);
   registry.push({second_chance_id,macro_request_id,original_mystery_card_id,reward_mystery_card_id,macro_allocation_ref,reward_rarity,status:'assigned',assigned_at:'now'});return rows([]);
  }
  throw Error('Unexpected query '+q);
@@ -73,4 +78,14 @@ test('wrong registry pair cannot be replayed or redrawn',async()=>{
  db.registry[0].reward_mystery_card_id='wrong';
  await assert.rejects(confirmSecondChanceMacroOrder(db,request),/READBACK_FAILED/);
  assert.equal(db.journal.length,2);
+});
+
+test('guarded rollback exercises both official posting sides without committing registry or journal rows',async()=>{
+ const db=makeDb(),request={roomId:'ROLLBACK-TEST',count:10,secret,dryRun:true};
+ const r=await confirmSecondChanceMacroOrder(db,request);
+ assert.equal(r.rolledBack,true);assert.equal(r.confirmedInventoryUnits,0);assert.equal(r.wouldConfirmInventoryUnits,20);
+ assert.equal(r.accounting.reduce((n,x)=>n+x.lines,0),40);
+ assert.equal(r.inventoryChanged,false);assert.equal(db.journal.length,0);assert.equal(db.registry.length,0);
+ await assert.rejects(confirmSecondChanceMacroOrder(db,{...request,dryRun:false}),/MODE_MISMATCH/);
+ await assert.rejects(confirmSecondChanceMacroOrder(db,{...request,roomId:'REAL-ROOM'}),/MODE_MISMATCH/);
 });
