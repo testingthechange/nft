@@ -60,6 +60,35 @@ FROM information_schema.columns c
 WHERE c.table_schema='public' AND c.table_name IN ('Macro_Journal','Macro_Ledger')
 AND NOT EXISTS(SELECT 1 FROM public.directus_fields f WHERE f.collection=c.table_name AND f.field=c.column_name);
 
+-- Supply default list columns, since the default primary key is intentionally hidden.
+-- Fix only missing/empty column selections; preserve configured layouts and bookmarks.
+WITH defaults(collection,fields) AS (VALUES
+ ('Macro_Journal', '["occurred_at","event_type","accounting_scope","collection_code","account_code","rarity_tier","debit_units","credit_units","release_ref"]'::jsonb),
+ ('Macro_Ledger', '["accounting_scope","collection_code","account_code","rarity_tier","debit_units","credit_units","net_units","release_ref"]'::jsonb)
+)
+UPDATE public.directus_presets p
+SET layout=coalesce(p.layout,'tabular'),
+ layout_query=(coalesce(p.layout_query::jsonb,'{}'::jsonb)
+ || jsonb_build_object('tabular',coalesce(p.layout_query::jsonb->'tabular','{}'::jsonb)
+ || jsonb_build_object('fields',d.fields,'page',1)))::json
+FROM defaults d
+WHERE p.collection=d.collection AND p.bookmark IS NULL
+ AND (p.layout IS NULL OR p.layout='tabular')
+ AND (p.layout_query::jsonb#>'{tabular,fields}' IS NULL
+      OR p.layout_query::jsonb#>'{tabular,fields}' IN ('null'::jsonb,'[]'::jsonb));
+
+WITH defaults(collection,fields) AS (VALUES
+ ('Macro_Journal', '["occurred_at","event_type","accounting_scope","collection_code","account_code","rarity_tier","debit_units","credit_units","release_ref"]'::jsonb),
+ ('Macro_Ledger', '["accounting_scope","collection_code","account_code","rarity_tier","debit_units","credit_units","net_units","release_ref"]'::jsonb)
+)
+INSERT INTO public.directus_presets(collection,layout,layout_query)
+SELECT d.collection,'tabular',jsonb_build_object('tabular',jsonb_build_object('fields',d.fields,'page',1))::json
+FROM defaults d
+WHERE NOT EXISTS (
+ SELECT 1 FROM public.directus_presets p
+ WHERE p.collection=d.collection AND p.bookmark IS NULL AND p."user" IS NULL AND p.role IS NULL
+);
+
 SELECT set_config('ajine.macro_report_refresh','yes',true);
 DELETE FROM public."Macro_Journal";
 INSERT INTO public."Macro_Journal"(id,transaction_id,accounting_scope,event_type,account_code,collection_code,release_ref,character_code,rarity_tier,debit_units,credit_units,source_reference,occurred_at,refreshed_at)
