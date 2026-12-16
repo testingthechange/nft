@@ -4,6 +4,7 @@ import {mysteryPreviewRequired,prepareMysteryPreviewMetadata} from './mysteryPre
 // No operator-provided artwork copy and no metadata mutation.
 import {readCommercialPreprintRegistration} from './nftCommercialPreprintEvidence.mjs';
 import pg from 'pg';
+import {readPostedMicroEdition} from './microEditionV2.mjs';
 export async function verifyStandardRelease(shareId,env){
  if(!env.AJINE_COMMERCIAL_READONLY_DATABASE_URL)throw Error('STANDARD_RELEASE_READBACK_UNAVAILABLE');
  const db=new pg.Client({connectionString:env.AJINE_COMMERCIAL_READONLY_DATABASE_URL,connectionTimeoutMillis:5000,statement_timeout:7000});
@@ -63,6 +64,7 @@ export async function buildFirstBetaMetadata({env=process.env,fetcher=fetch,regi
     e.paymentRecordMatched!==true||e.ownershipVerified!==true||
     !/^ALBUM-BETA-share_[0-9]+$/.test(e.albumId??'')||!/^COPY-BETA-[1-9][0-9]*$/.test(e.copyNumber??''))
    throw Error('BETA_REGISTRATION_NOT_VERIFIED');
+ const edition=await readPostedMicroEdition(e,{env});
  const manifest=await readVerifiedBlockRadiusManifest({fetcher,env,shareId:e.albumId.slice('ALBUM-BETA-'.length)});
  const testPackage=registrationId==='35'&&e.albumId==='ALBUM-BETA-share_568240'&&e.copyNumber==='COPY-BETA-2'?Object.freeze({
    schemaVersion:'ajine.standard-test-package.v1',testOnly:true,
@@ -76,9 +78,11 @@ export async function buildFirstBetaMetadata({env=process.env,fetcher=fetch,regi
  }):null;
  const permanentMode=!testPackage&&env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true'&&await verifyStandardRelease(manifest.shareId,env);
  const permanentMystery=permanentMode?await readStandardPermanentMystery(e,{env}):null;
+ if(edition&&!permanentMode)throw Error('MICRO_PERMANENT_MYSTERY_REQUIRED');
  if(permanentMode&&!permanentMystery)throw Error('PERMANENT_MYSTERY_NOT_VERIFIED');
  const mysteryCard=permanentMystery??(!testPackage&&mysteryPreviewRequired(registrationId,env)?await prepareMysteryPreviewMetadata(e,{env}):null);
  return Object.freeze({
+   ...(edition?{albumEdition:{number:edition.editionNumber,quantity:edition.quantity,copyNumber:edition.copyNumber-edition.firstCopy+1,backsideColor:edition.backsideColor}}:{}),
    ...(testPackage?{testPackage}:{}),
    ...(mysteryCard?{mysteryCard}:{}),
    name:manifest.albumTitle+' — Beta Album Copy',
@@ -88,3 +92,4 @@ export async function buildFirstBetaMetadata({env=process.env,fetcher=fetch,regi
    registrationId:e.registrationId,albumId:e.albumId,copyNumber:e.copyNumber
  });
 }
+
