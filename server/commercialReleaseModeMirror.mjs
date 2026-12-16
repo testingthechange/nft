@@ -39,7 +39,7 @@ export async function reconcileCommercialReleaseModes({
     if(match.release_type===campaign.release_type){stats.unchanged++;continue;}
     // Do not change selected modes for live publications, sale-locked campaigns,
     // or albums with a scheduled/released campaign.
-    if(match.status_!=='holding'||campaign.status!=='draft'||campaign.schedule_hold!==true||
+    if(typeof match.status_!=='string'||match.status_.toLowerCase()!=='holding'||campaign.status!=='draft'||campaign.schedule_hold!==true||
      campaign.edition_locked!==false||campaign.release_type_locked!==false)throw Error('MIRROR_RELEASE_LOCKED_OR_ACTIVE');
     if(!Number.isSafeInteger(Number(match.id))||Number(match.id)<1)throw Error('MIRROR_INVALID_RECORD_ID');
     await request(COMMERCIAL+'/items/player_manifests/'+encodeURIComponent(match.id),commercialToken,'PATCH',{release_type:campaign.release_type});
