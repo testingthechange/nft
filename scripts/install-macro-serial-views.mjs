@@ -32,8 +32,8 @@ try{
    WHERE collection=$1 AND bookmark IS NULL AND (layout IS NULL OR layout='tabular')
    AND (layout_query::jsonb#>'{tabular,fields}' IS NULL OR layout_query::jsonb#>'{tabular,fields}' IN ('null'::jsonb,'[]'::jsonb))`,[collection,JSON.stringify(query)]);
   await db.query(`INSERT INTO public.directus_presets(collection,layout,layout_query)
-   SELECT $1,'tabular',$2::json WHERE NOT EXISTS(SELECT 1 FROM public.directus_presets
-   WHERE collection=$1 AND bookmark IS NULL AND "user" IS NULL AND role IS NULL)`,[collection,JSON.stringify(query)]);
+   SELECT $1::varchar,'tabular',$2::json WHERE NOT EXISTS(SELECT 1 FROM public.directus_presets
+   WHERE collection=$1::varchar AND bookmark IS NULL AND "user" IS NULL AND role IS NULL)`,[collection,JSON.stringify(query)]);
   for(const v of views){
    const filter=JSON.stringify(v.filter);
    const prior=(await db.query(`SELECT id,filter::jsonb=$3::jsonb AS matching FROM public.directus_presets
