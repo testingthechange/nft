@@ -37,7 +37,7 @@ async function configureQuantityField(target,field,label,note,{derived=false,cre
  if(!apply)return;
  if(existing.length)await db.query('UPDATE public.directus_fields SET translations=$2::json,note=$3,hidden=false,readonly=$4 WHERE id=$1',[existing[0].id,json(translations),note,derived?true:existing[0].readonly]);
  else await db.query(`INSERT INTO public.directus_fields(collection,field,interface,readonly,hidden,required,sort,translations,note)
-  VALUES($1,$2,'input',true,false,false,(SELECT coalesce(max(sort),0)+1 FROM public.directus_fields WHERE collection=$1),$3::json,$4)`,[target,field,json(translations),note]);
+  VALUES($1::varchar,$2,'input',true,false,false,(SELECT coalesce(max(sort),0)+1 FROM public.directus_fields WHERE collection=$1::varchar),$3::json,$4)`,[target,field,json(translations),note]);
  const [proof]=(await db.query('SELECT translations,hidden,readonly FROM public.directus_fields WHERE collection=$1 AND field=$2',[target,field])).rows;
  if(!proof||proof.hidden!==false||!isDeepStrictEqual(proof.translations,translations)||(derived&&proof.readonly!==true))throw Error('SERIAL_QTY_METADATA_READBACK_FAILED:'+field);
 }
