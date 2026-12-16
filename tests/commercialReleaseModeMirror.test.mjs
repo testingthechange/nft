@@ -61,3 +61,9 @@ test('missing authentication fails before network',async()=>{
  const h=harness();await assert.rejects(reconcileCommercialReleaseModes({nftToken:'',commercialToken:'ct',fetcher:h.fetcher}),/TOKENS_REQUIRED/);
  assert.equal(h.state.requests.length,0);
 });
+
+test('Directus Holding display value permits the same guarded Standard mirror',async()=>{
+ const h=harness({nft:{...campaign,release_type:'standard'},commercial:{...product,status_:'Holding',release_type:null}});
+ const result=await run(h);assert.equal(result.updated,1);assert.deepEqual(h.state.patches,[{release_type:'standard'}]);
+ const live=harness({commercial:{...product,status_:'Live'}});assert.equal((await run(live)).held,1);assert.equal(live.state.patches.length,0);
+});
