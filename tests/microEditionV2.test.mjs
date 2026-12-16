@@ -7,8 +7,8 @@ test('new copy carries the bound edition and artwork quantity',()=>{
  assert.equal(microAlbumBackRule(evidence,s).edition_quantity,20000);
 });
 test('legacy and other album metadata remain unchanged',()=>{
- assert.equal(requireMicroEdition({...evidence,copyNumber:'COPY-BETA-28'}),null);
- assert.equal(requireMicroEdition({...evidence,albumId:'other'}),null);
+ assert.equal(requireMicroEdition({...evidence,copyNumber:'COPY-BETA-28',microEdition:null}),null);
+ assert.equal(requireMicroEdition({...evidence,albumId:'other',microEdition:null}),null);
 });
 test('missing and out-of-range edition evidence fail closed',()=>{
  assert.throws(()=>requireMicroEdition({...evidence,microEdition:null}),/EVIDENCE_REQUIRED/);
@@ -38,4 +38,13 @@ test('verified copy 29 posts double-entry exactly once; next copy cannot skip',a
  assert.deepEqual([inventory.issued_copies,inventory.available_copies,journal.length,ledger.length,copy.length],[29,19971,1,2,1]);
  assert.equal(ledger.reduce((n,p)=>n+p.debit_units-p.credit_units,0),0);
  await assert.rejects(postMicroStandard({...e,registrationId:'53',copyNumber:'COPY-BETA-31'},{connect}),/SEQUENCE_WAIT/);
+});
+
+test('separate album and later edition use its own range',()=>{
+ const e={...evidence,albumId:'ALBUM-BETA-share_999',copyNumber:'COPY-BETA-1001',microEdition:{editionId:2,editionNumber:2,quantity:500,firstCopy:1001,lastCopy:1500,backsideColor:'#AABBCC'}};
+ const s=requireMicroEdition(e);
+ assert.equal(s.copyNumber,1001);
+ assert.equal(microAlbumBackRule(e,s).edition,'Edition II');
+ assert.equal(microAlbumBackRule(e,s).start_copy,1001);
+ assert.throws(()=>requireMicroEdition({...e,copyNumber:'COPY-BETA-1000'}),/EVIDENCE_REQUIRED/);
 });
