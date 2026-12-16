@@ -44,7 +44,10 @@ balanced_dilution AS (
  HAVING sum(debit_units)=sum(credit_units) AND sum(debit_units)>0
 )
 SELECT 'collection1_serial_inventory'::text AS accounting_scope,j.transaction_id,
- j.journal_line_id::text AS line_ref,j.event_type,j.account_code,j.collection_code,j.release_code AS release_ref,
+ j.journal_line_id::text AS line_ref,
+ CASE WHEN j.event_type='PRINT_CONFIRMED' AND j.source_reference ~ '^second-chance-room:[A-Za-z0-9_-]{1,100}:base:[0-9]+$' THEN 'SECOND_CHANCE_BASE_CONFIRMED'
+ WHEN j.event_type='PRINT_CONFIRMED' AND j.source_reference ~ '^second-chance-room:[A-Za-z0-9_-]{1,100}:bonus:[0-9]+$' THEN 'SECOND_CHANCE_BONUS_CONFIRMED'
+ ELSE j.event_type END AS event_type,j.account_code,j.collection_code,j.release_code AS release_ref,
  j.character_code,j.rarity_tier,j.debit_units,j.credit_units,j.source_reference,j.occurred_at
  FROM ajine_private.collection1_inventory_journal j
  UNION ALL
@@ -58,3 +61,4 @@ FROM ajine_private.macro_official_journal
 GROUP BY accounting_scope,account_code,collection_code,release_ref,rarity_tier;
 
 REVOKE ALL ON ajine_private.macro_official_journal,ajine_private.macro_official_ledger FROM PUBLIC;
+
