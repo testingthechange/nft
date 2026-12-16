@@ -16,3 +16,6 @@ export function assembleProduct({micro,macro}={}){
 export async function assembleProductArtwork(db,{board,readArtwork}={}){
  return assembleStoredMysteryArtwork(db,{board,readArtwork});
 }
+
+// Separate mock-only artwork entry point, never called by the production path.
+export {assembleSandboxMockMysteryArtwork as assembleSandboxMockProductArtwork} from './productAssemblyArtwork.mjs';
