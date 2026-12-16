@@ -16,6 +16,14 @@ BEGIN
   RETURN NEW;
  END IF;
  IF OLD.allocation_status='serial_submitted' THEN
+  -- Temporary confirmation is permitted only inside the guarded rollback exchange.
+  IF current_setting('ajine.serial_dilution_rollback',true)='yes' AND NEW.allocation_status='confirmed'
+   AND NEW.confirmed_inventory_qty=OLD.requested_inventory_qty AND NEW.macro_transfer_ref IS NOT NULL
+   AND NEW.executed_at IS NOT NULL AND NEW.scheduler_enabled=false
+   AND (to_jsonb(NEW)-ARRAY['allocation_status','confirmed_inventory_qty','macro_transfer_ref','executed_at'])=
+       (to_jsonb(OLD)-ARRAY['allocation_status','confirmed_inventory_qty','macro_transfer_ref','executed_at'])
+   AND (SELECT count(*) FROM public."Dilution_Serial_Log" l WHERE l.request_id=OLD.id AND l.transaction_ref::text=NEW.macro_transfer_ref::text AND l.destination_collection=OLD.collection_code)=OLD.requested_inventory_qty
+  THEN RETURN NEW; END IF;
   IF NEW IS DISTINCT FROM OLD THEN RAISE EXCEPTION 'SERIAL_DILUTION_SUBMISSION_SEALED'; END IF;
   RETURN NEW;
  END IF;
@@ -46,3 +54,4 @@ REVOKE ALL ON FUNCTION ajine_private.guard_serial_dilution_submission() FROM PUB
 DROP TRIGGER IF EXISTS macro_serial_dilution_submission_guard ON public."AJINE_Macro_Allocation_Requests";
 CREATE TRIGGER macro_serial_dilution_submission_guard BEFORE INSERT OR UPDATE OR DELETE
  ON public."AJINE_Macro_Allocation_Requests" FOR EACH ROW EXECUTE FUNCTION ajine_private.guard_serial_dilution_submission();
+

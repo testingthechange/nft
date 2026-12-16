@@ -47,11 +47,24 @@ SELECT 'collection1_serial_inventory'::text AS accounting_scope,j.transaction_id
  j.journal_line_id::text AS line_ref,
  CASE WHEN j.event_type='PRINT_CONFIRMED' AND j.source_reference ~ '^second-chance-room:[A-Za-z0-9_-]{1,100}:base:[0-9]+$' THEN 'SECOND_CHANCE_BASE_CONFIRMED'
  WHEN j.event_type='PRINT_CONFIRMED' AND j.source_reference ~ '^second-chance-room:[A-Za-z0-9_-]{1,100}:bonus:[0-9]+$' THEN 'SECOND_CHANCE_BONUS_CONFIRMED'
- ELSE j.event_type END AS event_type,j.account_code,j.collection_code,j.release_code AS release_ref,
- j.character_code,j.rarity_tier,j.debit_units,j.credit_units,j.source_reference,j.occurred_at
+ ELSE j.event_type END AS event_type,j.account_code,coalesce(replacement.destination_collection,j.collection_code) AS collection_code,
+ coalesce(replacement.destination_release,j.release_code) AS release_ref,
+ coalesce(replacement.destination_character,j.character_code) AS character_code,
+ coalesce(replacement.destination_rarity,j.rarity_tier) AS rarity_tier,j.debit_units,j.credit_units,j.source_reference,j.occurred_at
  FROM ajine_private.collection1_inventory_journal j
+ LEFT JOIN ajine_private.collection1_inventory_journal root_print ON root_print.transaction_id=j.transaction_id
+ AND root_print.event_type='PRINT_CONFIRMED' AND root_print.account_code='INVENTORY_ASSET'
+ LEFT JOIN public."Dilution_Serial_Log" replacement ON replacement.source_serial=root_print.card_serial_id
  UNION ALL
- SELECT d.* FROM dilution_lines d JOIN balanced_dilution b USING(transaction_id);
+ SELECT d.* FROM dilution_lines d JOIN balanced_dilution b USING(transaction_id)
+ UNION ALL
+ SELECT 'collection1_serial_inventory',l.transaction_ref,'serial-dilution:'||l.id::text||':out',
+ 'DILUTION_SERIAL_CONVERSION','INVENTORY_ASSET',l.source_collection,l.source_release,l.source_character,l.source_rarity,
+ 0::bigint,1::bigint,'serial-dilution:'||l.request_id::text,l.recorded_at FROM public."Dilution_Serial_Log" l
+ UNION ALL
+ SELECT 'collection1_serial_inventory',l.transaction_ref,'serial-dilution:'||l.id::text||':in',
+ 'DILUTION_SERIAL_CONVERSION','INVENTORY_ASSET',l.destination_collection,l.destination_release,l.destination_character,l.destination_rarity,
+ 1::bigint,0::bigint,'serial-dilution:'||l.request_id::text,l.recorded_at FROM public."Dilution_Serial_Log" l;
 
 CREATE OR REPLACE VIEW ajine_private.macro_official_ledger AS
 SELECT accounting_scope,account_code,collection_code,release_ref,rarity_tier,
@@ -61,4 +74,5 @@ FROM ajine_private.macro_official_journal
 GROUP BY accounting_scope,account_code,collection_code,release_ref,rarity_tier;
 
 REVOKE ALL ON ajine_private.macro_official_journal,ajine_private.macro_official_ledger FROM PUBLIC;
+
 

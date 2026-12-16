@@ -40,10 +40,8 @@ export function chooseUnusedCommonRoots(ranges,excluded,quantity,random=randomIn
 
 // Dedicated idle client, read-only transaction. The caller must not treat this plan as
 // a reservation: later execution must re-select/revalidate under the same Macro lock.
-export async function readSubmittedSerialDilutionPlan(db,{requestId,random=randomInt}={}){
+export async function planSubmittedSerialDilutionInTransaction(db,{requestId,random=randomInt}={}){
  if(!Number.isSafeInteger(requestId)||requestId<1)throw Error('INVALID_DILUTION_REQUEST_ID');
- await db.query('BEGIN READ ONLY');
- try{
   await db.query("SELECT pg_advisory_xact_lock(hashtext('collection1-macro-print'))");
   const {rows:submitted}=await db.query(`SELECT s.collection_code,s.requested_quantity,s.blueprint
     FROM ajine_private.serial_dilution_submissions s JOIN public."AJINE_Macro_Allocation_Requests" r ON r.id=s.request_id
@@ -60,6 +58,11 @@ export async function readSubmittedSerialDilutionPlan(db,{requestId,random=rando
   const unique=new Map([...printed,...replaced].map(x=>[x.card_serial_id,x]));
   const roots=chooseUnusedCommonRoots(ranges,[...unique.values()],Number(s.requested_quantity),random);
   const plan=buildSerialDilutionPlan({requestId,collectionCode:s.collection_code,quantity:Number(s.requested_quantity),blueprint:s.blueprint,sourceCards:roots});
-  await db.query('COMMIT');return {...plan,reserved:false,inventoryChanged:false};
- }catch(e){await db.query('ROLLBACK');throw e;}
+  return {...plan,reserved:false,inventoryChanged:false};
 }
+export async function readSubmittedSerialDilutionPlan(db,options={}){
+ await db.query('BEGIN READ ONLY');
+ try{const plan=await planSubmittedSerialDilutionInTransaction(db,options);await db.query('COMMIT');return plan;}
+ catch(e){await db.query('ROLLBACK');throw e;}
+}
+
