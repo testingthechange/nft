@@ -1,5 +1,6 @@
 import pg from 'pg';
-import {postMicroStandard,microAlbumBackRule,microEditionLabel} from './microEditionV2.mjs';
+import {prepareArenaEditionGathering} from './arenaEditionAssembly.mjs';
+import {postMicroStandard,readPostedMicroEdition,microAlbumBackRule,arenaMicroAlbumBackRule,microEditionLabel} from './microEditionV2.mjs';
 import {readVerifiedBetaRegistration} from './pipeline1BetaNftRegistrationEvidence.mjs';
 import {gatherAlbumBackPreview} from './albumBackPreview.mjs';
 import {storeAlbumBack} from './albumBackRegistry.mjs';
@@ -20,27 +21,33 @@ export function queueAlbumBackRegistration(registrationId,options={}){
  const task=processAlbumBackRegistration(registrationId,options).finally(()=>inFlight.delete(registrationId));
  inFlight.set(registrationId,task);return task;
 }
-export async function processAlbumBackRegistration(registrationId,{env=process.env,verify=readVerifiedBetaRegistration,read=readDirectus,gather=gatherAlbumBackPreview,store=storeAlbumBack,deliver=deliverAlbumBackReturn}={}){
+export async function processAlbumBackRegistration(registrationId,{env=process.env,verify=readVerifiedBetaRegistration,read=readDirectus,gather=gatherAlbumBackPreview,store=storeAlbumBack,deliver=deliverAlbumBackReturn,postStandard=postMicroStandard,readPosted=readPostedMicroEdition}={}){
  const token=env.AJINE_DIRECTUS_ADMIN_TOKEN;
  if(!token)throw Error('ARTWORK_TOKEN_REQUIRED');
  const e=await verify({registrationId,env});
  if(e.verified!==true||e.registrationVerified!==true||e.paymentRecordMatched!==true||e.ownershipVerified!==true||e.source!=='commercial-postgres-readback'||e.registrationId!==registrationId)throw Error('ARTWORK_EVIDENCE_UNVERIFIED');
- const edition=await postMicroStandard(e,{env});
+ const arenaGathering=e.arena?await prepareArenaEditionGathering(e,{env,readPosted}):null;
+ const edition=arenaGathering?arenaGathering.edition:await postStandard(e,{env});
+ if(e.arena&&!edition)throw Error('ARENA_EDITION_ACCOUNTING_REQUIRED');
  const rows=await read('Album_Back_Registry',{'filter[registration_id][_eq]':registrationId,limit:'2'},token);
  if(rows.length>1)throw Error('ARTWORK_REGISTRY_AMBIGUOUS');
  let row=rows[0];
  if(!row){
- let rules=edition?[microAlbumBackRule(e,edition)]:await read('Album_Edition_Rules',{'filter[album_id][_eq]':e.albumId,'filter[enabled][_eq]':'true',limit:'100'},token);
+ let rules;
+ if(e.arena){const configured=await read('Album_Edition_Rules',{'filter[album_id][_eq]':e.albumId,'filter[enabled][_eq]':'true',limit:'100'},token);rules=[arenaMicroAlbumBackRule(e,edition,configured)];}
+ else rules=edition?[microAlbumBackRule(e,edition)]:await read('Album_Edition_Rules',{'filter[album_id][_eq]':e.albumId,'filter[enabled][_eq]':'true',limit:'100'},token);
  // Temporary, explicitly scoped Standard test copy; configured rules always win.
  if(!edition&&!rules.length&&e.albumId==='ALBUM-BETA-share_124378'&&e.registrationId==='33'&&e.copyNumber==='COPY-BETA-1'){
  rules=[{album_id:e.albumId,enabled:true,rules_version:'standard-test-preview-v1',edition:'Edition I',rarity:'Common',background_color_name:'Light Grey',background_color_hex:'#E5E7EB',text_color_hex:'#222222',start_copy:1,end_copy:1,design_template:'beta-back-v1'}];
  }
  if(!rules.length||rules.length>=100||rules.some(r=>r.campaign_id))throw Error('ARTWORK_RULES_UNAVAILABLE');
- const verifiedRegistration={verified:true,record:{registration_id:e.registrationId,album_id:e.albumId,album_copy_number:e.copyNumber}};
+ const verifiedRegistration=arenaGathering?.verifiedRegistration??{verified:true,...(edition?{microEdition:edition}:{}),record:{registration_id:e.registrationId,album_id:e.albumId,album_copy_number:e.copyNumber}};
  const preview=await gather({verifiedRegistration},{rules});
+ if(e.arena&&preview.record?.manifest_id!==e.arena.manifestId)throw Error('ARENA_ALBUM_BACK_MANIFEST_MISMATCH');
  row=(await store({verifiedRegistration,preview},{token})).record;
  }
  if(row.registration_id!==e.registrationId||row.album_id!==e.albumId||row.copy_number!==e.copyNumber)throw Error('ARTWORK_IDENTITY_MISMATCH');
+ if(e.arena&&row.manifest_id!==e.arena.manifestId)throw Error('ARENA_ALBUM_BACK_MANIFEST_MISMATCH');
  if(edition&&(row.rules_version!=='micro-edition-v2:'+edition.editionId||row.edition!==microEditionLabel(edition.editionNumber)||row.background_color_hex!==edition.backsideColor.toUpperCase()))throw Error('MICRO_ALBUM_BACK_MISMATCH');
  buildAlbumBackReturn(row);
  return deliver(row,{env});

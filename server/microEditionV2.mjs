@@ -18,6 +18,13 @@ export function microEditionLabel(n){return n===1?'Edition I':n===2?'Edition II'
 export function microAlbumBackRule(e,s){
  return {album_id:e.albumId,enabled:true,rules_version:'micro-edition-v2:'+s.editionId,edition:microEditionLabel(s.editionNumber),rarity:'Common',background_color_name:'Edition color',background_color_hex:s.backsideColor,text_color_hex:'#222222',start_copy:s.firstCopy,end_copy:s.lastCopy,edition_quantity:s.quantity,design_template:'beta-back-v1'};
 }
+// Arena keeps its configured rarity; Edition declares only range, color and quantity.
+export function arenaMicroAlbumBackRule(e,s,rules){
+ if(!e.arena||!Array.isArray(rules)||rules.length>=100)throw Error('ARENA_ALBUM_RARITY_RULE_REQUIRED');
+ const applicable=rules.filter(r=>r.enabled===true&&r.album_id===e.albumId&&!r.campaign_id&&Number.isSafeInteger(r.start_copy)&&Number.isSafeInteger(r.end_copy)&&s.copyNumber>=r.start_copy&&s.copyNumber<=r.end_copy);
+ if(applicable.length!==1||typeof applicable[0].rarity!=='string'||!applicable[0].rarity.trim())throw Error('ARENA_ALBUM_RARITY_RULE_REQUIRED');
+ return {...microAlbumBackRule(e,s),rarity:applicable[0].rarity};
+}
 const ref=e=>'micro-v2:commercial-registration:'+e.registrationId;
 async function open(env){
  if(!env.AJINE_CAMPAIGN_DATABASE_URL)throw Error('MICRO_LEDGER_DATABASE_REQUIRED');
@@ -31,17 +38,19 @@ async function verifyEdition(db,e,s){
  if(rows.length!==1||r.album_id!==e.albumId||r.edition_number!==s.editionNumber||r.edition_quantity!==s.quantity||r.first_copy_number!==s.firstCopy||r.last_copy_number!==s.lastCopy||r.backside_color!==s.backsideColor)throw Error('MICRO_EDITION_CONFIGURATION_MISMATCH');
 }
 async function existing(db,e,s){
+ const kind=e.arena?'arena_issued':'standard_issued';
  const {rows}=await db.query('SELECT event_ref,copy_number,event_type FROM public."Micro_Copy_Log" WHERE album_edition=$1 AND copy_number=$2',[s.editionId,s.copyNumber]);
  if(!rows.length)return false;
- if(rows.length!==1||rows[0].event_ref!==ref(e)||rows[0].event_type!=='standard_issued')throw Error('MICRO_COPY_LOG_CONFLICT');
+ if(rows.length!==1||rows[0].event_ref!==ref(e)||rows[0].event_type!==kind)throw Error('MICRO_COPY_LOG_CONFLICT');
  const j=await db.query('SELECT id,quantity,event_type,source_reference FROM public."Micro_Journal" WHERE album_edition=$1 AND event_ref=$2',[s.editionId,ref(e)]);
- if(j.rows.length!==1||j.rows[0].quantity!==1||j.rows[0].event_type!=='standard_issued'||j.rows[0].source_reference!=='commercial_sandbox_registration:'+e.registrationId)throw Error('MICRO_JOURNAL_CONFLICT');
+ if(j.rows.length!==1||j.rows[0].quantity!==1||j.rows[0].event_type!==kind||j.rows[0].source_reference!=='commercial_sandbox_registration:'+e.registrationId)throw Error('MICRO_JOURNAL_CONFLICT');
  const p=await db.query('SELECT account,debit_units,credit_units FROM public."Micro_Ledger" WHERE album_edition=$1 AND journal_entry=$2',[s.editionId,j.rows[0].id]);
  if(p.rows.length!==2||!p.rows.some(x=>x.account==='issued'&&x.debit_units===1&&x.credit_units===0)||!p.rows.some(x=>x.account==='available'&&x.debit_units===0&&x.credit_units===1))throw Error('MICRO_LEDGER_CONFLICT');
  return true;
 }
 export async function postMicroStandard(e,{env=process.env,connect=()=>open(env)}={}){
  const s=requireMicroEdition(e);if(!s)return null;
+ if(e.arena)throw Error('MICRO_ARENA_ROOM_POST_REQUIRED');
  if(e.verified!==true||e.source!=='commercial-postgres-readback'||e.registrationVerified!==true||e.paymentRecordMatched!==true||e.ownershipVerified!==true)throw Error('MICRO_REGISTRATION_UNVERIFIED');
  const db=await connect();
  try{

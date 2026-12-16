@@ -26,6 +26,9 @@ export async function prepareInternalMintReturn({verifiedRegistration,purchase,o
    throw Error('PREPRINT_COMMERCIAL_REGISTRATION_MISMATCH');
  // Read and verify operator-allowlisted HTTPS or immutable IPFS metadata independently.
  const edition=await readPostedMicroEdition(commercial);
+ // New Arena editions cannot use legacy beta/core or Standard's one-card delivery.
+ // Live Arena package reconciliation (including Second Chance) must be connected before mint.
+ if(commercial.arena&&edition)throw Error('ARENA_RECONCILED_PACKAGE_REQUIRED');
  const historicalTest=commercial.registrationId==='35'&&commercial.albumId==='ALBUM-BETA-share_568240'&&commercial.copyNumber==='COPY-BETA-2';
  const permanentMode=!historicalTest&&process.env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true'&&await verifyStandardRelease(commercial.albumId.slice('ALBUM-BETA-'.length),process.env);
  if(edition&&!permanentMode)throw Error('MICRO_PERMANENT_MYSTERY_REQUIRED');
