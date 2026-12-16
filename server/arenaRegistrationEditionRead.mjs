@@ -1,3 +1,4 @@
+import {verifyAllocatedEditionOrder} from './arenaAllocatedEditionOrder.mjs';
 // Independent readback for a persisted, paid Arena registration with an Edition snapshot.
 // Legacy unsnapshotted registrations remain legacy; neither this reader nor the API may stamp them.
 const positive=n=>Number.isSafeInteger(n)&&n>0;
@@ -11,7 +12,7 @@ export async function readArenaRegistrationEdition(client,reg){
  if(!positive(slot))throw Error('ARENA_SLOT_INVALID');
  if(!reg.micro_edition_snapshot)return null; // historical reads, never a new issuance
  const edition=validateArenaRegistrationSnapshot(reg.micro_edition_snapshot,Number(reg.copy_number));
- const {rows}=await client.query(`SELECT l.micro_edition_snapshot,l.manifest_id,l.ceiling,l.capacity
+ const {rows}=await client.query(`SELECT l.micro_edition_snapshot,l.manifest_id,l.ceiling,l.capacity,l.arena_purchase_order,d.assignments
  FROM public.ajine_album_arena_ledger l
  JOIN public.ajine_album_arena_drop_allocations d ON d.album_id=l.album_id AND d.manifest_id=l.manifest_id
  JOIN public.ajine_album_arena_orders o ON o.album_id=l.album_id
@@ -24,5 +25,8 @@ export async function readArenaRegistrationEdition(client,reg){
  `,[reg.share_id,reg.order_number,reg.clerk_user_id,reg.stripe_session_id,reg.transaction_number,slot,Number(reg.copy_number),Number(reg.amount_cents)]);
  const r=rows[0];
  if(rows.length!==1||typeof r.manifest_id!=='string'||!r.manifest_id||!positive(r.capacity)||!positive(r.ceiling)||r.capacity>r.ceiling||r.ceiling>edition.quantity||slot>r.capacity||!r.micro_edition_snapshot||Object.keys(edition).some(k=>r.micro_edition_snapshot[k]!==edition[k]))throw Error('ARENA_REGISTRATION_EDITION_READBACK_FAILED');
- return Object.freeze({slotNumber:slot,manifestId:r.manifest_id,roomCeiling:r.ceiling,roomCapacity:r.capacity});
+ const po=verifyAllocatedEditionOrder({albumId:'ALBUM-BETA-'+reg.share_id,manifestId:r.manifest_id,edition,capacity:r.capacity,ceiling:r.ceiling,order:r.arena_purchase_order,assignments:r.assignments});
+ const matching=r.assignments.find(a=>a.slotNumber===slot);
+ if(!matching?.paid||matching.copyNumber!==Number(reg.copy_number)||matching.orderId!==reg.order_number)throw Error('ARENA_REGISTRATION_EDITION_READBACK_FAILED');
+ return Object.freeze({slotNumber:slot,manifestId:r.manifest_id,roomCeiling:r.ceiling,roomCapacity:r.capacity,purchaseOrderId:po.purchaseOrderId});
 }
