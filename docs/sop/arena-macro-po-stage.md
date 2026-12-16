@@ -39,6 +39,22 @@ Replace the example share with that actual test campaign's ID.
 A successful rehearsal reports balanced debit and credit counts,
 `receiptCommitted:false`, `rolledBack:true`, and no inventory change.
 
+## Reuse of existing Arena allocation and assembly
+
+The existing schedule-token endpoint accepts an internal `macroPurchaseOrder`
+query and returns only confirmed receipt counts. No new credentials, tables,
+Micro reservation stage, or art generation. The original commercial allocator
+checks that exact PO before assigning album copies. Its existing paid-slot
+registration and Micro journal remain the source of truth. The existing
+Arena mint worker invokes the existing Micro room accounting function once
+after the full paid room is registered and independently inspected; it uses
+the same explicit `AJINE_CONFIRM_ARENA_MICRO_ROOM=YES` confirmation. The
+legacy post-mint Macro handoff skips rooms already filled by a PO. The edition
+gathering adapter reads the existing printed card for each verified paid
+slot (with its intact Second Chance pair, if selected), rather than asking
+Macro to print again. The mapping is deterministic over the receipt and does
+not change the existing randomized album copy algorithm.
+
 ## Activation stays off
 
 The worker is disabled unless all of these are explicitly configured:
@@ -48,40 +64,10 @@ a stable private `AJINE_ARENA_SECOND_CHANCE_SECRET` (32+ characters),
 and the existing campaign and commercial read-only PostgreSQL URLs.
 
 Do not enable live fulfillment yet. This receipt is Macro staging only,
-not a reconciled complete room receipt. The remaining integration must
-connect the room entrance receipt to commercial allocation, bind each staged product to a unique assigned
-album copy, prevent the legacy post-mint path from printing again, and
-publish confirmed two-/three-card ownership artwork only after the drop.
+not a reconciled complete room receipt. Permanent product delivery and
+Polygon metadata still need the same verified product input. Keep the
+opt-in commercial `AJINE_ALBUM_ARENA_PO_HANDOFF_ENABLED=true` flag unset
+until those checks pass. Existing mint authorization guards remain intact.
 No mode switch, public sales policy, room expansion or ledger history
 changes are made by this stage.
 
-
-## Room entrance (second guarded stage)
-
-Install the immutable entrance receipt schema:
-```sh
-AJINE_CONFIRM_ARENA_ROOM_ENTRANCE_SCHEMA=YES PGSSLMODE=require \
-node scripts/install-arena-room-entrance-receipts.mjs --apply
-```
-No inventory moves at installation. The conditional room stage is OFF until
-`AJINE_ARENA_ROOM_STAGE_ENABLED=true` in addition to the Macro PO gates.
-It verifies the committed Macro receipt and root/official journal evidence,
-locks the Edition, checks that the commercial reserved copy range has no
-registrations, and matches each existing Macro product privately to one
-album copy. The configured Micro rarity and edition are frozen in that
-package; the bonus stays paired with its base card. A 500-seat room moves
-500 Micro copies from available to reserved (500 debits and 500 credits),
-with 490 ordinary products and 10 three-card products. The receipt commits
-in the same Micro transaction. If this stage fails, the prior Macro receipt
-remains staged and the room must be retried, not reprinted.
-
-After separately authorized commercial assignment and registration, the
-existing paid-room Micro accounting now moves those exact reservations
-from reserved to issued, never deducting available a second time. This
-transition remains operator guarded until the downstream drop worker is
-connected. It also supplies the frozen rarity for Album Back generation.
-
-Room entrance is a complete serialized product manifest with Macro artwork
-hashes, not rendered album artwork, customer ownership or NFT metadata.
-Do not enable the workers yet: the commercial receipt gate, customer
-distribution and Polygon package verification still need to be connected.

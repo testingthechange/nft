@@ -11,6 +11,7 @@ import {startAlbumReleaseOutboundSync} from './albumReleaseOutboundSync.mjs';
 import {startCommercialReleaseModeMirror} from './commercialReleaseModeMirror.mjs';
 import {startAlbumArenaJsonSync} from './albumArenaJsonSync.mjs';
 import {readAlbumArenaSchedule} from './albumArenaScheduleRead.mjs';
+import {readArenaMacroRoomReady} from './arenaMacroPoHandoff.mjs';
 import {readAlbumArenaPublicCopy} from './albumArenaPublicCopyRead.mjs';
 import {skinMarket} from './skinMarketplaceLab.mjs';
 import { issueSkinPin, verifySkinPin, readSkinSession, revokeSkinSession } from './skinPinVerification.mjs';
@@ -309,6 +310,12 @@ createServer(async (req, res) => {
       const share=path.slice('/api/album-arena/schedule/'.length);
       if(!/^share_[0-9]+$/.test(share)){json(res,400,{ok:false,error:'invalid_share'});return;}
       try{
+        const purchaseOrderId=new URL(req.url,'http://localhost').searchParams.get('macroPurchaseOrder');
+        if(purchaseOrderId!==null){
+          if(!/^arena-po-[a-f0-9]{64}$/.test(purchaseOrderId)){json(res,400,{ok:false,error:'invalid_purchase_order'});return;}
+          const handoff=await readArenaMacroRoomReady({albumId:'ALBUM-BETA-'+share,purchaseOrderId});
+          json(res,200,{ok:true,...handoff});return;
+        }
         const state=await readAlbumArenaSchedule(share,{token:TOKEN});
         json(res,200,{ok:true,...state});
       }catch(error){
@@ -1250,3 +1257,4 @@ createServer(async (req, res) => {
       .catch(()=>console.error('AJINE_PRIVATE_REGISTRY_CONNECTION_FAIL'));
   }
 });
+

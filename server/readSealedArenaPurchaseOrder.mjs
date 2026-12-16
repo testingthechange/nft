@@ -13,7 +13,7 @@ export function planSealedArenaPurchaseOrder(order,{now=Date.now()}={}){
 
 // Read the authoritative, immutable commercial PO, not a client supplied
 // quantity or a customer request. Return no customer identifiers or payments.
-export async function readSealedArenaPurchaseOrder(db,share,{now=Date.now(),withMicroEvidence=false}={}){
+export async function readSealedArenaPurchaseOrder(db,share,{now=Date.now()}={}){
  if(!/^share_[0-9]+$/.test(share??''))throw Error('ARENA_PO_SHARE_REQUIRED');
  const albumId='ALBUM-BETA-'+share;
  await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
@@ -34,17 +34,7 @@ export async function readSealedArenaPurchaseOrder(db,share,{now=Date.now(),with
   if(counts?.pending!==0||counts.paid!==orders.size||[...orders.values()].some(n=>n>3)||active?.n!==order.paidQuantity||paid.length!==order.paidQuantity||paid.some((p,i)=>p.slot_number!==order.paidSlots[i].slotNumber||p.order_id!==order.paidSlots[i].orderId))throw Error('ARENA_PO_PAID_READBACK_MISMATCH');
   // This stage is pre-allocation only. Never retroactively draw for an issued room.
   if((await db.query('SELECT 1 FROM public.ajine_album_arena_drop_allocations WHERE album_id=$1',[albumId])).rows.length)throw Error('ARENA_PO_ALREADY_ALLOCATED');
-  let microEvidence;
-  if(withMicroEvidence){
-   const s=order.microEdition,range=order.reservedCopyRange;
-   const {rows:[copies]}=await db.query(`SELECT count(*) FILTER(WHERE copy_number BETWEEN $4 AND $5)::int AS room_copies,
-    count(*) FILTER(WHERE copy_number NOT BETWEEN $4 AND $5)::int AS other_copies
-    FROM public.ajine_sandbox_registrations WHERE share_id=$1 AND copy_number BETWEEN $2 AND $3`,[share,s.firstCopy,s.lastCopy,range.first,range.last]);
-   if(copies?.room_copies!==0||!Number.isSafeInteger(copies.other_copies)||copies.other_copies<0)throw Error('ARENA_MICRO_ROOM_COPY_CONFLICT');
-   microEvidence={roomCopies:copies.room_copies,otherCopies:copies.other_copies};
-  }
   await db.query('COMMIT');
-  return {order,priceCents:l.price_cents,...(microEvidence?{microEvidence}:{})};
+  return {order,priceCents:l.price_cents};
  }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e;}
 }
-

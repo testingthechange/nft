@@ -1,5 +1,4 @@
 import {randomUUID} from 'node:crypto';
-import {arenaStageReserveEntry} from './arenaRoomStageRef.mjs';
 const ALBUM='ALBUM-BETA-share_475784';
 // Do not reinterpret legacy NFTs or use the global mystery edition.
 export function requireMicroEdition(e){
@@ -42,31 +41,12 @@ async function existing(db,e,s){
  const kind=e.arena?'arena_issued':'standard_issued';
  const {rows}=await db.query('SELECT event_ref,copy_number,event_type FROM public."Micro_Copy_Log" WHERE album_edition=$1 AND copy_number=$2',[s.editionId,s.copyNumber]);
  if(!rows.length)return false;
- const modern=e.arena?.purchaseOrderId;
- let creditAccount='available',stagedMicro=null;
- if(modern){
-  const reserve=arenaStageReserveEntry({purchaseOrderId:modern},s.copyNumber);
-  const r=rows.find(x=>x.event_ref===reserve.eventRef&&x.event_type==='arena_reserved');
-  const issue=rows.find(x=>x.event_ref===ref(e)&&x.event_type===kind);
-  if(rows.length!==2||!r||!issue)throw Error('MICRO_COPY_LOG_CONFLICT');
-  const {rows:[receipt]}=await db.query('SELECT receipt FROM ajine_private.arena_room_entrance_receipts WHERE purchase_order_id=$1 AND album_id=$2',[modern,e.albumId]);
-  const p=receipt?.receipt;
-  if(p?.schema!=='arena.room-entrance.v1'||p.purchaseOrderId!==modern||p.albumId!==e.albumId||p.manifestId!==e.arena.manifestId||
-   !p.microEdition||['editionId','editionNumber','quantity','firstCopy','lastCopy','backsideColor'].some(k=>p.microEdition[k]!==s[k])||p.roomReady!==true||p.microReserved!==true||p.distributionAuthorized!==false||!Array.isArray(p.products))throw Error('MICRO_ENTRANCE_RECEIPT_REQUIRED');
-  const matches=p.products.filter(x=>x.micro?.copyNumber===s.copyNumber);
-  stagedMicro=matches[0]?.micro;
-  if(matches.length!==1||stagedMicro.editionId!==s.editionId||stagedMicro.editionNumber!==s.editionNumber||stagedMicro.editionQuantity!==s.quantity||stagedMicro.backsideColor!==s.backsideColor||stagedMicro.backRuleVersion!=='micro-edition-v2:'+s.editionId||typeof stagedMicro.rarity!=='string'||!stagedMicro.rarity.trim())throw Error('MICRO_ENTRANCE_RECEIPT_REQUIRED');
-  const {rows:reserved}=await db.query('SELECT id,quantity,event_type,source_reference FROM public."Micro_Journal" WHERE album_edition=$1 AND event_ref=$2',[s.editionId,reserve.eventRef]);
-  if(reserved.length!==1||reserved[0].quantity!==1||reserved[0].event_type!=='arena_reserved'||reserved[0].source_reference!==reserve.sourceReference)throw Error('MICRO_RESERVED_JOURNAL_CONFLICT');
-  const {rows:post}=await db.query('SELECT account,debit_units,credit_units FROM public."Micro_Ledger" WHERE album_edition=$1 AND journal_entry=$2',[s.editionId,reserved[0].id]);
-  if(post.length!==2||!post.some(x=>x.account==='reserved'&&x.debit_units===1&&x.credit_units===0)||!post.some(x=>x.account==='available'&&x.debit_units===0&&x.credit_units===1))throw Error('MICRO_RESERVED_LEDGER_CONFLICT');
-  creditAccount='reserved';
- }else if(rows.length!==1||rows[0].event_ref!==ref(e)||rows[0].event_type!==kind)throw Error('MICRO_COPY_LOG_CONFLICT');
+ if(rows.length!==1||rows[0].event_ref!==ref(e)||rows[0].event_type!==kind)throw Error('MICRO_COPY_LOG_CONFLICT');
  const j=await db.query('SELECT id,quantity,event_type,source_reference FROM public."Micro_Journal" WHERE album_edition=$1 AND event_ref=$2',[s.editionId,ref(e)]);
  if(j.rows.length!==1||j.rows[0].quantity!==1||j.rows[0].event_type!==kind||j.rows[0].source_reference!=='commercial_sandbox_registration:'+e.registrationId)throw Error('MICRO_JOURNAL_CONFLICT');
  const p=await db.query('SELECT account,debit_units,credit_units FROM public."Micro_Ledger" WHERE album_edition=$1 AND journal_entry=$2',[s.editionId,j.rows[0].id]);
- if(p.rows.length!==2||!p.rows.some(x=>x.account==='issued'&&x.debit_units===1&&x.credit_units===0)||!p.rows.some(x=>x.account===creditAccount&&x.debit_units===0&&x.credit_units===1))throw Error('MICRO_LEDGER_CONFLICT');
- return stagedMicro?{stagedMicro}:true;
+ if(p.rows.length!==2||!p.rows.some(x=>x.account==='issued'&&x.debit_units===1&&x.credit_units===0)||!p.rows.some(x=>x.account==='available'&&x.debit_units===0&&x.credit_units===1))throw Error('MICRO_LEDGER_CONFLICT');
+ return true;
 }
 export async function postMicroStandard(e,{env=process.env,connect=()=>open(env)}={}){
  const s=requireMicroEdition(e);if(!s)return null;
@@ -101,9 +81,7 @@ export async function readPostedMicroEdition(e,{env=process.env,connect=()=>open
  await db.query('BEGIN READ ONLY');
  if((await db.query('SELECT current_database() AS name')).rows[0]?.name!=='ajine_nft_postgres')throw Error('DATABASE_IDENTITY_MISMATCH');
  await verifyEdition(db,e,s);
- const proof=await existing(db,e,s);
- if(!proof)throw Error('MICRO_LEDGER_POST_REQUIRED');
- return proof.stagedMicro?Object.freeze({...s,arenaStagedRarity:proof.stagedMicro.rarity}):s;
+ if(!await existing(db,e,s))throw Error('MICRO_LEDGER_POST_REQUIRED');
+ return s;
  }finally{await db.end();}
 }
-

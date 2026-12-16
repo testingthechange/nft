@@ -9,7 +9,7 @@ import {refreshArenaMacroReports} from './macro/arenaMacroReports.mjs';
 const read=async(db,q,p=[]) => (await db.query(q,p)).rows;
 const hash=v=>/^[a-f0-9]{64}$/.test(v??'');
 const text=v=>typeof v==='string'&&v.length>0;
-export async function verifyCampaign(db,{order:o,priceCents}){
+async function verifyCampaign(db,{order:o,priceCents}){
  const s=o.microEdition;
  // Lock and read the live campaign + edition, rather than trusting a stale PO
  // or passing Edition into either inventory selection engine.
@@ -34,11 +34,11 @@ function evidence({candidate,product,artwork,receipt,requestId}){
   collectionCode:product.collectionCode,releaseCode:product.releaseCode,characterCode:product.characterCode,rarityTier:product.rarityTier,macroIntakeRarity:product.macroIntakeRarity,
   frontArtwork:artwork.frontArtwork,backArtwork:artwork.backArtwork,pairSha256:artwork.pairSha256,frontSha256:artwork.frontSha256,backSha256:artwork.backSha256};
 }
-export function verifyCard(c){
+function verifyCard(c){
  if(!['requestId','transactionId','rootSerial','serial','collectionCode','releaseCode','characterCode','rarityTier','macroIntakeRarity','frontArtwork','backArtwork'].every(k=>text(c?.[k]))||
   !['pairSha256','frontSha256','backSha256'].every(k=>hash(c[k])))throw Error('ARENA_PO_ARTWORK_EVIDENCE_REQUIRED');
 }
-export async function verifyJournal(db,table,prefixes,cards){
+async function verifyJournal(db,table,prefixes,cards){
  // Only the two fixed, internal names can be used here.
  if(!['ajine_private.macro_official_journal','public."Macro_Journal"'].includes(table))throw Error('ARENA_PO_JOURNAL_TABLE_INVALID');
  const rows=await read(db,`SELECT source_reference,transaction_id,event_type,account_code,collection_code,release_ref,character_code,rarity_tier,debit_units::int,credit_units::int FROM ${table}
@@ -124,4 +124,3 @@ export async function stageArenaMacroPurchaseOrder(db,{source,secret,apply=false
    receiptCommitted:apply,roomDispatched:false,microAllocated:false,distributionAuthorized:false,minted:false};
  }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e;}
 }
-

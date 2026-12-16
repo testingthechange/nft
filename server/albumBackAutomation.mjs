@@ -29,14 +29,12 @@ export async function processAlbumBackRegistration(registrationId,{env=process.e
  const arenaGathering=e.arena?await prepareArenaEditionGathering(e,{env,readPosted}):null;
  const edition=arenaGathering?arenaGathering.edition:await postStandard(e,{env});
  if(e.arena&&!edition)throw Error('ARENA_EDITION_ACCOUNTING_REQUIRED');
- if(e.arena?.purchaseOrderId&&(!edition.arenaStagedRarity||typeof edition.arenaStagedRarity!=='string'))throw Error('ARENA_STAGED_RARITY_REQUIRED');
  const rows=await read('Album_Back_Registry',{'filter[registration_id][_eq]':registrationId,limit:'2'},token);
  if(rows.length>1)throw Error('ARTWORK_REGISTRY_AMBIGUOUS');
  let row=rows[0];
  if(!row){
  let rules;
- if(e.arena?.purchaseOrderId)rules=[{...microAlbumBackRule(e,edition),rarity:edition.arenaStagedRarity}];
- else if(e.arena){const configured=await read('Album_Edition_Rules',{'filter[album_id][_eq]':e.albumId,'filter[enabled][_eq]':'true',limit:'100'},token);rules=[arenaMicroAlbumBackRule(e,edition,configured)];}
+ if(e.arena){const configured=await read('Album_Edition_Rules',{'filter[album_id][_eq]':e.albumId,'filter[enabled][_eq]':'true',limit:'100'},token);rules=[arenaMicroAlbumBackRule(e,edition,configured)];}
  else rules=edition?[microAlbumBackRule(e,edition)]:await read('Album_Edition_Rules',{'filter[album_id][_eq]':e.albumId,'filter[enabled][_eq]':'true',limit:'100'},token);
  // Temporary, explicitly scoped Standard test copy; configured rules always win.
  if(!edition&&!rules.length&&e.albumId==='ALBUM-BETA-share_124378'&&e.registrationId==='33'&&e.copyNumber==='COPY-BETA-1'){
@@ -50,7 +48,6 @@ export async function processAlbumBackRegistration(registrationId,{env=process.e
  }
  if(row.registration_id!==e.registrationId||row.album_id!==e.albumId||row.copy_number!==e.copyNumber)throw Error('ARTWORK_IDENTITY_MISMATCH');
  if(e.arena&&row.manifest_id!==e.arena.manifestId)throw Error('ARENA_ALBUM_BACK_MANIFEST_MISMATCH');
- if(e.arena?.purchaseOrderId&&row.rarity!==edition.arenaStagedRarity)throw Error('ARENA_STAGED_RARITY_MISMATCH');
  if(edition&&(row.rules_version!=='micro-edition-v2:'+edition.editionId||row.edition!==microEditionLabel(edition.editionNumber)||row.background_color_hex!==edition.backsideColor.toUpperCase()))throw Error('MICRO_ALBUM_BACK_MISMATCH');
  buildAlbumBackReturn(row);
  return deliver(row,{env});
@@ -83,4 +80,3 @@ export function startAlbumBackAutomation(env=process.env){
  };
  void tick();setInterval(tick,300000).unref();
 }
-

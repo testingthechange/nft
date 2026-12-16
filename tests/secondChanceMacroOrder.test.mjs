@@ -138,7 +138,7 @@ test('only fixed sold-out sealed PO is eligible; expansion and partial sales sta
 });
 test('authoritative PO reader uses read-only transaction and confirms paid slots',async()=>{
  const room=sealedRoom(50),o=room.order;
- let bad=false,prior=false,roomCopies=0;const commands=[];
+ let bad=false,prior=false;const commands=[];
  const db={async query(q,p=[]){commands.push(q);
   const rows=r=>({rows:r});
   if(q.startsWith('BEGIN')||q==='COMMIT'||q==='ROLLBACK')return rows([]);
@@ -148,15 +148,12 @@ test('authoritative PO reader uses read-only transaction and confirms paid slots
   if(q.includes('SELECT s.slot_number,o.order_id'))return rows(o.paidSlots.map((s,i)=>({slot_number:s.slotNumber,order_id:bad&&i===0?'different':s.orderId})));
   if(q.includes('SELECT count(*)::int AS n'))return rows([{n:50}]);
   if(q.includes('drop_allocations'))return rows(prior?[{}]:[]);
-  if(q.includes('FROM public.ajine_sandbox_registrations'))return rows([{room_copies:roomCopies,other_copies:2}]);
   throw Error(q);
  }};
  assert.deepEqual(await readSealedArenaPurchaseOrder(db,'share_123'),room);
  assert.equal(commands[0],'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
  bad=true;await assert.rejects(readSealedArenaPurchaseOrder(db,'share_123'),/PAID_READBACK/);
  bad=false;prior=true;await assert.rejects(readSealedArenaPurchaseOrder(db,'share_123'),/ALREADY_ALLOCATED/);
- prior=false;assert.deepEqual((await readSealedArenaPurchaseOrder(db,'share_123',{withMicroEvidence:true})).microEvidence,{roomCopies:0,otherCopies:2});
- roomCopies=1;await assert.rejects(readSealedArenaPurchaseOrder(db,'share_123',{withMicroEvidence:true}),/MICRO_ROOM_COPY_CONFLICT/);
 });
 test('500 sold-out positions stage 490 original and 10 paired products, 510 balanced prints in one commit; replay never draws again',async()=>{
  const source=sealedRoom(),db=makeDb({room:source,stockPerRelease:100});
@@ -196,3 +193,43 @@ test('disabled worker cannot commit and conflicting previous receipt holds befor
  assert.equal(db.journal.length,51);assert.equal(db.registry.length,1);
 });
 
+
+test('committed Macro PO feeds the existing 500 paid slots once, including intact 10 Second Chance packages',async()=>{
+ const source=sealedRoom(),o=source.order,db=makeDb({room:source,stockPerRelease:100});
+ await stageArenaMacroPurchaseOrder(db,{source,...stageOptions});
+ const receipt=db.receipts[0].receipt;
+ const {verifyArenaMacroReceipt,arenaMacroProductForRegistration,readArenaMacroRoomReady,postReconciledArenaMicroRoom}=await import('../server/arenaMacroPoHandoff.mjs');
+ const {prepareArenaEditionGathering}=await import('../server/arenaEditionAssembly.mjs');
+ const id={albumId:o.albumId,purchaseOrderId:o.purchaseOrderId,manifestId:o.manifestId};
+ const summary=verifyArenaMacroReceipt(receipt,id);
+ assert.deepEqual([summary.roomQuantity,summary.originalCount,summary.secondChanceCount,summary.macroQuantity],[500,490,10,510]);
+ assert.equal(summary.originals,undefined);assert.equal(summary.secondChance,undefined);
+ const assignment=slot=>({verified:true,source:'commercial-postgres-readback',registrationVerified:true,paymentRecordMatched:true,ownershipVerified:true,registrationId:String(slot),albumId:o.albumId,copyNumber:'COPY-BETA-'+(501-slot),microEdition:o.microEdition,arena:{slotNumber:slot,manifestId:o.manifestId,purchaseOrderId:o.purchaseOrderId,roomCapacity:500,roomCeiling:500}});
+ const products=Array.from({length:500},(_,i)=>arenaMacroProductForRegistration(assignment(i+1),receipt));
+ assert.equal(products.filter(p=>p.secondChance).length,10);
+ const serials=products.flatMap(p=>[p.assignmentRef,...(p.secondChance?[p.secondChance.bonus.serial]:[])]);
+ assert.equal(new Set(serials).size,510);
+ assert.deepEqual(products.map(p=>p.copyNumber),Array.from({length:500},(_,i)=>'COPY-BETA-'+(500-i)));
+ assert.deepEqual(products[0],arenaMacroProductForRegistration(assignment(1),receipt));
+ const winning=products.findIndex(p=>p.secondChance)+1,e=assignment(winning);
+ const g=await prepareArenaEditionGathering(e,{readPosted:async()=>({...o.microEdition,copyNumber:501-winning}),readMacro:async()=>arenaMacroProductForRegistration(e,receipt)});
+ assert.equal(g.board.groups.macroMystery.assignmentRef.value,products[winning-1].assignmentRef);
+ assert.deepEqual(g.macroProduct.secondChance,products[winning-1].secondChance);
+ assert.equal(g.mintAuthorized,false);assert.equal(g.deliveryAuthorized,false);
+ assert.throws(()=>arenaMacroProductForRegistration({...e,ownershipVerified:false},receipt),/REGISTRATION_REQUIRED/);
+ assert.throws(()=>verifyArenaMacroReceipt({...receipt,journal:{lines:1020,debits:510,credits:509}},id),/RECEIPT_INVALID/);
+ assert.throws(()=>verifyArenaMacroReceipt({...receipt,originals:[receipt.originals[0],...receipt.originals.slice(0,-1)]},id),/RECEIPT_INVALID/);
+ // Existing authenticated transport is a read-only count projection.
+ const commands=[];
+ const open=async()=>({async query(q){commands.push(q);return {rows:q.includes('current_database')?[{name:'ajine_nft_postgres'}]:q.includes('SELECT receipt')?[{receipt}]:[]};},async end(){}});
+ assert.deepEqual(await readArenaMacroRoomReady(id,{open}),summary);
+ assert.ok(commands.every(q=>q.startsWith('SELECT')||q==='BEGIN READ ONLY'));
+ // Reuse the existing Micro journal call, never a second reserve or print.
+ const registeredRoom={albumId:o.albumId,purchaseOrderId:o.purchaseOrderId,manifestId:o.manifestId,capacity:500,ceiling:500,paidRows:products.map(p=>({registrationId:p.registrationId}))};
+ const calls=[];
+ const opts={env:{AJINE_CONFIRM_ARENA_MICRO_ROOM:'YES'},readRoom:async()=>registeredRoom,readMacro:async()=>summary,post:async(_,args)=>{calls.push(args);return {balanced:true,issued:500,rolledBack:false};}};
+ await postReconciledArenaMicroRoom({}, {},o.albumId,opts);
+ assert.equal(calls.length,1);assert.equal(calls[0].room,registeredRoom);assert.equal(calls[0].dryRun,false);
+ await assert.rejects(postReconciledArenaMicroRoom({}, {},o.albumId,{...opts,readMacro:async()=>({...summary,macroReady:false})}),/MACRO_PO_REQUIRED/);
+ assert.equal(calls.length,1);assert.equal(db.journal.length,510);assert.equal(db.receipts.length,1);
+});
