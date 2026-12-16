@@ -55,6 +55,21 @@ slot (with its intact Second Chance pair, if selected), rather than asking
 Macro to print again. The mapping is deterministic over the receipt and does
 not change the existing randomized album copy algorithm.
 
+## Existing artifact and Polygon delivery
+
+The permanent delivery adapter uses the already assigned receipt card(s), exact
+journal root serials and verified artwork bytes. It reuses the existing
+registration/assembly writers, album back automation and account projection.
+The existing owner-facing account and album card surfaces receive two cards
+(four sides), or three cards (six sides) for Second Chance. The bonus keeps
+its own product serial, rarity, artwork hashes and Second Chance ID.
+Before mint the metadata endpoint independently reads the exact committed
+assignment, registered primary artwork and stored owner artifact, including
+the album back. The existing mint verifier requires the exact primary and
+bonus metadata (or absence of bonus for an ordinary slot). The existing
+contract remains one album-copy token; both mystery records are part of its
+metadata, not independent on-chain tokens.
+
 ## Activation stays off
 
 The worker is disabled unless all of these are explicitly configured:
@@ -63,11 +78,14 @@ The worker is disabled unless all of these are explicitly configured:
 a stable private `AJINE_ARENA_SECOND_CHANCE_SECRET` (32+ characters),
 and the existing campaign and commercial read-only PostgreSQL URLs.
 
-Do not enable live fulfillment yet. This receipt is Macro staging only,
-not a reconciled complete room receipt. Permanent product delivery and
-Polygon metadata still need the same verified product input. Keep the
-opt-in commercial `AJINE_ALBUM_ARENA_PO_HANDOFF_ENABLED=true` flag unset
-until those checks pass. Existing mint authorization guards remain intact.
-No mode switch, public sales policy, room expansion or ledger history
-changes are made by this stage.
+The commercial handoff remains opt-in via
+`AJINE_ALBUM_ARENA_PO_HANDOFF_ENABLED=true`. Permanent delivery additionally
+requires `AJINE_ARENA_PERMANENT_DELIVERY_ENABLED=true`, the existing
+`AJINE_ALBUM_ARENA_MINT_ENABLED=true` and `AJINE_ALBUM_ARENA_MINT_SHARE` set to
+the same approved share as the Macro PO scope. Existing mint authorization
+guards, album back delivery credentials and permanent artifact connection
+requirements remain intact. Keep live fulfillment off until both repos are
+deployed and a scoped test room is explicitly approved. The delivery change
+requires no additional schema. No mode switch, public sales policy, room
+expansion or ledger history changes are made by this stage.
 

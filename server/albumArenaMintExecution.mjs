@@ -2,7 +2,7 @@ import {prepareArenaMint} from './albumArenaMintPreflight.mjs';
 import {runFirstBetaMint} from './nftBetaMintExecution.mjs';
 export async function executeArenaMint(db,{registrationId,env=process.env,preflight=prepareArenaMint,mint=runFirstBetaMint}={}){
  if(env.AJINE_ALBUM_ARENA_MINT_ENABLED!=='true'||env.AJINE_BETA_MINT_ENDPOINT_ENABLED!=='true'||env.AJINE_AMOY_MINT_ENABLED!=='true'||env.AJINE_BETA_MINT_DELIVERY_READY!=='true')throw Error('ARENA_MINT_DISABLED');
- const p=await preflight({registrationId,env});
+ const p=await preflight({registrationId,env,nftDb:db});
  if(p.status!=='preflight_ready'||p.existingTokenId!=='0')return {status:'reconciliation_required'};
  const {rows}=await db.query("INSERT INTO ajine_private.album_arena_mint_attempts(registration_id,album_id,copy_number,status) VALUES($1,$2,$3,'started') ON CONFLICT DO NOTHING RETURNING registration_id",[p.registrationId,p.albumId,p.copyNumber]);
  if(rows.length!==1)return {status:'existing_attempt_held'};
@@ -17,3 +17,4 @@ export async function executeArenaMint(db,{registrationId,env=process.env,prefli
  throw e;
  }
 }
+

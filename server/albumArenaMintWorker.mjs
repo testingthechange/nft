@@ -24,9 +24,14 @@ export function startAlbumArenaMintWorker(env=process.env){
  }
  await source.query('BEGIN READ ONLY');
  if((await source.query('SELECT current_database() AS name')).rows[0]?.name!=='directus_h9v5')throw Error('COMMERCIAL_DB_MISMATCH');
- const {rows}=await source.query("SELECT id::text AS id FROM public.ajine_sandbox_registrations WHERE share_id=$1 AND arena_slot_number>0 AND arena_gathering_inspected_at IS NOT NULL ORDER BY id LIMIT 3",[env.AJINE_ALBUM_ARENA_MINT_SHARE]);
+ const modern=env.AJINE_ARENA_MACRO_PO_SHARE===env.AJINE_ALBUM_ARENA_MINT_SHARE;
+ const {rows}=await source.query("SELECT id::text AS id FROM public.ajine_sandbox_registrations WHERE share_id=$1 AND arena_slot_number>0 AND arena_gathering_inspected_at IS NOT NULL ORDER BY id"+(modern?' LIMIT 100000':' LIMIT 3'),[env.AJINE_ALBUM_ARENA_MINT_SHARE]);
  await source.query('ROLLBACK');
+ // For modern rooms, skip every previously attempted ID, not just the first
+ // three. Reconciliation-required attempts never remint.
+ const attempted=modern?new Set((await db.query('SELECT registration_id FROM ajine_private.album_arena_mint_attempts WHERE album_id=$1',['ALBUM-BETA-'+env.AJINE_ALBUM_ARENA_MINT_SHARE])).rows.map(r=>String(r.registration_id))):null;
  for(const row of rows){
+ if(attempted?.has(row.id))continue;
  const existing=await db.query('SELECT status FROM ajine_private.album_arena_mint_attempts WHERE registration_id=$1',[row.id]);
  if(existing.rows.length){
   if(existing.rows[0].status==='stored' && env.AJINE_MACRO_MINT_HANDOFF_ENABLED==='true'){

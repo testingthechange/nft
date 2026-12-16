@@ -38,3 +38,16 @@ test('V2 copy cannot mint with a legacy metadata URI or wrong edition',async()=>
 });
 
 test('rejects arbitrary HTTPS metadata before any network request',async()=>{await assert.rejects(verify({metadataUri:'https://example.org/metadata',identity}),/METADATA_HTTPS_NOT_ALLOWLISTED/);});
+
+test('Arena metadata includes the exact Second Chance pair or explicitly no third card',async()=>{
+ const mystery={serial:'BASE',frontSha256:'a'.repeat(64),backSha256:'b'.repeat(64)};
+ const bonus={serial:'BONUS',secondChanceSerial:'SC-'+'A'.repeat(64),frontSha256:'c'.repeat(64),backSha256:'d'.repeat(64)};
+ const params={metadataUri,identity,expectedMystery:mystery,expectedSecondChance:bonus};
+ const paired={...body,mysteryCard:mystery,secondChanceCard:bonus};
+ assert.equal((await verify({...params,fetcher:async()=>response(paired)})).verified,true);
+ for(const b of [undefined,{...bonus,serial:'WRONG'},{...bonus,secondChanceSerial:'SC-WRONG'},{...bonus,backSha256:'wrong'},{...bonus,extra:'not expected'}]){
+  await assert.rejects(verify({...params,fetcher:async()=>response({...paired,secondChanceCard:b})}),/SECOND_CHANCE_METADATA_MISMATCH/);
+ }
+ await assert.rejects(verify({...params,expectedSecondChance:null,fetcher:async()=>response(paired)}),/SECOND_CHANCE_METADATA_MISMATCH/);
+ assert.equal((await verify({...params,expectedSecondChance:null,fetcher:async()=>response({...body,mysteryCard:mystery})})).verified,true);
+});
