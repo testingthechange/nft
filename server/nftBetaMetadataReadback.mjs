@@ -2,7 +2,7 @@
 // This function does NOT pin or invent IPFS content, authorize payment, or mint.
 import {resolveBetaMetadataUrl} from './nftBetaMetadataUri.mjs';
 const fields=['registrationId','albumId','copyNumber'];
-export async function readVerifiedBetaMetadata({metadataUri,identity,expectedMystery=null,expectedEdition=null,fetcher=fetch,gateway='https://ipfs.io'}={}){
+export async function readVerifiedBetaMetadata({metadataUri,identity,expectedMystery=null,expectedEdition=null,expectedSecondChance,fetcher=fetch,gateway='https://ipfs.io'}={}){
  if(!identity||fields.some(k=>typeof identity[k]!=='string'||!identity[k].trim()))
    throw Error('METADATA_IDENTITY_REQUIRED');
  const v2=identity.albumId==='ALBUM-BETA-share_475784'&&Number(/^COPY-BETA-([1-9][0-9]*)$/.exec(identity.copyNumber)?.[1])>28;
@@ -32,6 +32,12 @@ export async function readVerifiedBetaMetadata({metadataUri,identity,expectedMys
  if(expectedMystery){
    const m=metadata.mysteryCard;
    if(!m||Object.keys(m).length!==Object.keys(expectedMystery).length||Object.keys(expectedMystery).some(k=>m[k]!==expectedMystery[k]))throw Error('MYSTERY_METADATA_MISMATCH');
+ }
+ // An Arena PO explicitly expects either the confirmed bonus or no bonus.
+ if(expectedSecondChance!==undefined){
+  const b=metadata.secondChanceCard;
+  if(expectedSecondChance===null?Object.hasOwn(metadata,'secondChanceCard'):
+   (!b||Object.keys(b).length!==Object.keys(expectedSecondChance).length||Object.keys(expectedSecondChance).some(k=>b[k]!==expectedSecondChance[k])))throw Error('SECOND_CHANCE_METADATA_MISMATCH');
  }
  // No buyer ID, email, Stripe transaction or wallet secret may be pinned.
  if(['ownerId','registeredOwnerId','email','userEmail','paymentTransactionId','privateKey','stripeSessionId']

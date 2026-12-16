@@ -1,3 +1,4 @@
+import {readArenaPermanentPackage} from './arenaPermanentPackage.mjs';
 import {readStandardPermanentMystery} from './standardPermanentMysteryMetadata.mjs';
 import {mysteryPreviewRequired,prepareMysteryPreviewMetadata} from './mysteryPreviewMetadata.mjs';
 // Read-only NFT metadata based on the CURRENT published Directus manifest.
@@ -78,7 +79,7 @@ export async function buildFirstBetaMetadata({env=process.env,fetcher=fetch,regi
     !/^ALBUM-BETA-share_[0-9]+$/.test(e.albumId??'')||!/^COPY-BETA-[1-9][0-9]*$/.test(e.copyNumber??''))
    throw Error('BETA_REGISTRATION_NOT_VERIFIED');
  const edition=await readPostedMicroEdition(e,{env});
- if(e.arena&&edition)throw Error('ARENA_RECONCILED_PACKAGE_REQUIRED');
+ const arenaPackage=e.arena&&edition?await readArenaPermanentPackage(e,{env}):null;
  const manifest=await readVerifiedBlockRadiusManifest({fetcher,env,shareId:e.albumId.slice('ALBUM-BETA-'.length),...(e.arena?{arenaManifestId:e.arena.manifestId}:{})});
  const testPackage=registrationId==='35'&&e.albumId==='ALBUM-BETA-share_568240'&&e.copyNumber==='COPY-BETA-2'?Object.freeze({
    schemaVersion:'ajine.standard-test-package.v1',testOnly:true,
@@ -90,15 +91,16 @@ export async function buildFirstBetaMetadata({env=process.env,fetcher=fetch,regi
     mysteryBack:'b2e548b7787e51a781ff0fe625c70daee5b47bd7116a020f65e15a0d28d7a76b'
    })
  }):null;
- const permanentMode=!testPackage&&env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true'&&await verifyStandardRelease(manifest.shareId,env);
+ const permanentMode=!arenaPackage&&!testPackage&&env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true'&&await verifyStandardRelease(manifest.shareId,env);
  const permanentMystery=permanentMode?await readStandardPermanentMystery(e,{env}):null;
- if(edition&&!permanentMode)throw Error('MICRO_PERMANENT_MYSTERY_REQUIRED');
+ if(edition&&!permanentMode&&!arenaPackage)throw Error('MICRO_PERMANENT_MYSTERY_REQUIRED');
  if(permanentMode&&!permanentMystery)throw Error('PERMANENT_MYSTERY_NOT_VERIFIED');
- const mysteryCard=permanentMystery??(!testPackage&&mysteryPreviewRequired(registrationId,env)?await prepareMysteryPreviewMetadata(e,{env}):null);
+ const mysteryCard=arenaPackage?.mysteryCard??permanentMystery??(!testPackage&&mysteryPreviewRequired(registrationId,env)?await prepareMysteryPreviewMetadata(e,{env}):null);
  return Object.freeze({
    ...(edition?{albumEdition:publicMicroEdition(edition)}:{}),
    ...(testPackage?{testPackage}:{}),
    ...(mysteryCard?{mysteryCard}:{}),
+   ...(arenaPackage?.secondChanceCard?{secondChanceCard:arenaPackage.secondChanceCard}:{}),
    name:manifest.albumTitle+' — Beta Album Copy',
    description:'AJINE Polygon Amoy testnet album copy. Development prototype; not a production NFT.',
    image:manifest.coverUrl,

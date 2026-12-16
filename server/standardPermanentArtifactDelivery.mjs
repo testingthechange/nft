@@ -1,12 +1,5 @@
-import {createHash} from 'node:crypto';
+import {permanentArtifactImage as image,persistPermanentArtifactProjection} from './permanentArtifactProjection.mjs';
 import {resolveMacroProductForRoot} from './macro/macroReplacementProduct.mjs';
-const hash=b=>createHash('sha256').update(b).digest('hex');
-function image(bytes,sha){
- if(!Buffer.isBuffer(bytes)||!bytes.length||bytes.length>2250000||hash(bytes)!==sha)throw Error('PERMANENT_ARTIFACT_HASH_INVALID');
- const mime=bytes.subarray(0,3).equals(Buffer.from([255,216,255]))?'image/jpeg':bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))?'image/png':bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP'?'image/webp':null;
- if(!mime)throw Error('PERMANENT_ARTIFACT_MIME_INVALID');
- return {mime,base64:bytes.toString('base64'),sha256:sha};
-}
 // Delivery of the existing confirmed assignment only. Never allocates, prints or mints.
 export async function deliverStandardPermanentArtifact(db,{registrationId,env=process.env,apply=true,connect}={}){
  if(!/^[1-9][0-9]*$/.test(registrationId||''))throw Error('PERMANENT_REGISTRATION_REQUIRED');
@@ -23,16 +16,5 @@ export async function deliverStandardPermanentArtifact(db,{registrationId,env=pr
  const payload={schemaVersion:'ajine.permanent-mystery-artifact.v1',registration_id:registrationId,album_id:p.album_id,copy_number:p.copy_number,serial:p.assignment_ref,
  ...(product.collectionCode==='STREET-PHARAOHS'?{}:{collection_code:product.collectionCode,release_code:product.releaseCode}),
  artwork_sha256:p.artwork_pair_sha256,front:image(a.frontBytes,p.front_sha256),back:image(a.backBytes,p.back_sha256),assigned:true,finalized:true};
- const c=connect?await connect():await (async()=>{if(!env.AJINE_COMMERCIAL_WRITE_DATABASE_URL)throw Error('COMMERCIAL_ARTIFACT_DATABASE_REQUIRED');const {default:pg}=await import('pg');const c=new pg.Client({connectionString:env.AJINE_COMMERCIAL_WRITE_DATABASE_URL,connectionTimeoutMillis:5000,statement_timeout:15000});await c.connect();return c;})();
- try{
- await c.query(apply?'BEGIN':'BEGIN READ ONLY');
- if((await c.query('SELECT current_database() AS name')).rows[0]?.name!=='directus_h9v5')throw Error('COMMERCIAL_DB_MISMATCH');
- const owner=(await c.query(`SELECT o.id::text AS id FROM public.ajine_sandbox_registrations s JOIN public.ownership_records o ON o.share_id=s.share_id AND o.clerk_user_id=s.clerk_user_id AND o.copy_number::text='BETA-'||s.copy_number::text AND o.copy_id='BETA-'||s.id::text WHERE s.id::text=$1 AND 'ALBUM-BETA-'||s.share_id=$2 AND 'COPY-BETA-'||s.copy_number::text=$3 AND s.arena_slot_number=0 AND o.ownership_status='beta_registered'`+(apply?' FOR UPDATE OF o':''),[registrationId,p.album_id,p.copy_number])).rows;
- if(owner.length!==1)throw Error('PERMANENT_ARTIFACT_OWNER_REQUIRED');
- if(apply)await c.query('INSERT INTO public.ajine_mystery_preview_projection(registration_id,ownership_record_id,artwork_sha256,payload) VALUES ($1,$2,$3,$4::jsonb) ON CONFLICT (registration_id) DO NOTHING',[registrationId,owner[0].id,p.artwork_pair_sha256,JSON.stringify(payload)]);
- const proof=(await c.query('SELECT 1 FROM public.ajine_mystery_preview_projection WHERE registration_id=$1 AND ownership_record_id=$2 AND artwork_sha256=$3 AND payload=$4::jsonb',[registrationId,owner[0].id,p.artwork_pair_sha256,JSON.stringify(payload)])).rows;
- if(apply&&proof.length!==1)throw Error('PERMANENT_ARTIFACT_PROJECTION_CONFLICT');
- await c.query('COMMIT');
- return {registrationId,copyNumber:p.copy_number,serial:p.assignment_ref,delivered:proof.length===1,apply,inventoryChanged:false,minted:false};
- }catch(e){await c.query('ROLLBACK').catch(()=>{});throw e;}finally{await c.end();}
+ return persistPermanentArtifactProjection(payload,{env,apply,connect});
 }

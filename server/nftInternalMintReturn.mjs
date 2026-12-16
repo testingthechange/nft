@@ -1,3 +1,4 @@
+import {assertArenaPermanentMintEnabled,readArenaPermanentPackage} from './arenaPermanentPackage.mjs';
 import {readPostedMicroEdition,publicMicroEdition} from './microEditionV2.mjs';
 import {verifyStandardRelease} from './nftBetaMetadataEndpoint.mjs';
 import {readStandardPermanentMystery} from './standardPermanentMysteryMetadata.mjs';
@@ -26,16 +27,21 @@ export async function prepareInternalMintReturn({verifiedRegistration,purchase,o
    throw Error('PREPRINT_COMMERCIAL_REGISTRATION_MISMATCH');
  // Read and verify operator-allowlisted HTTPS or immutable IPFS metadata independently.
  const edition=await readPostedMicroEdition(commercial);
- // New Arena editions cannot use legacy beta/core or Standard's one-card delivery.
- // Live Arena package reconciliation (including Second Chance) must be connected before mint.
- if(commercial.arena&&edition)throw Error('ARENA_RECONCILED_PACKAGE_REQUIRED');
+ // Modern Arena mint must independently verify the same delivered PO package,
+ // including explicit presence/absence of Second Chance. Legacy stays unchanged.
+ let arenaPackage=null;
+ if(commercial.arena&&edition){
+  assertArenaPermanentMintEnabled(commercial);
+  arenaPackage=await readArenaPermanentPackage(commercial);
+ }
  const historicalTest=commercial.registrationId==='35'&&commercial.albumId==='ALBUM-BETA-share_568240'&&commercial.copyNumber==='COPY-BETA-2';
- const permanentMode=!historicalTest&&process.env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true'&&await verifyStandardRelease(commercial.albumId.slice('ALBUM-BETA-'.length),process.env);
+ const standardPermanent=!arenaPackage&&!historicalTest&&process.env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true'&&await verifyStandardRelease(commercial.albumId.slice('ALBUM-BETA-'.length),process.env);
+ const permanentMode=!!arenaPackage||standardPermanent;
  if(edition&&!permanentMode)throw Error('MICRO_PERMANENT_MYSTERY_REQUIRED');
- const permanentMystery=permanentMode?await readStandardPermanentMystery(commercial):null;
+ const permanentMystery=arenaPackage?.mysteryCard??(standardPermanent?await readStandardPermanentMystery(commercial):null);
  if(permanentMode&&!permanentMystery)throw Error('PERMANENT_MYSTERY_NOT_VERIFIED');
  const expectedMystery=permanentMystery??(mysteryPreviewRequired(commercial.registrationId)?await prepareMysteryPreviewMetadata(commercial):null);
- const metadata=await readVerifiedBetaMetadata({metadataUri,expectedMystery,expectedEdition:publicMicroEdition(edition),identity:{
+ const metadata=await readVerifiedBetaMetadata({metadataUri,expectedMystery,expectedEdition:publicMicroEdition(edition),...(arenaPackage?{expectedSecondChance:arenaPackage.secondChanceCard}:{}),identity:{
    registrationId:commercial.registrationId,albumId:commercial.albumId,
    copyNumber:commercial.copyNumber
  }});
@@ -67,3 +73,4 @@ export async function prepareInternalMintReturn({verifiedRegistration,purchase,o
  if(returnPackage.releaseAuthorized!==true) throw Error('RETURN_RELEASE_HELD');
  return Object.freeze({board:returnedBoard,returnPackage,stored:false,delivered:false});
 }
+
