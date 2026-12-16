@@ -34,6 +34,8 @@ export function buildNftGatheringBoard({ verifiedRegistration = null, mockRegist
   // inspection. They are never ownership evidence or database records.
   const mock = !verified && mockRegistration?.accepted === true;
   const r = verified ? verifiedRegistration.record ?? {} : mock ? mockRegistration.record ?? {} : {};
+  const edition=verified?verifiedRegistration.microEdition:null;
+  if(edition&&(!Number.isSafeInteger(edition.editionNumber)||edition.editionNumber<1||!Number.isSafeInteger(edition.quantity)||edition.quantity<1||!Number.isSafeInteger(edition.copyNumber)||r.album_copy_number!=='COPY-BETA-'+edition.copyNumber))throw Error('GATHERING_EDITION_MISMATCH');
   const registrationSource = mock ? "thirdparty.mock-registration-json" : REGISTRATION;
   const registrationSlot = (value) => {
     const entry = slot(registrationSource, "nft.Abum_Registration", value);
@@ -96,8 +98,8 @@ export function buildNftGatheringBoard({ verifiedRegistration = null, mockRegist
         character: slot(RARITY, "nft.album-assembly+thirdparty.myCollection"),
         tier: slot(RARITY, "nft.album-assembly+thirdparty.myCollection"),
         stampUrl: slot(RARITY, "nft.album-cover-stamps+thirdparty.myCollection"),
-        editionNumber: slot(RARITY, "nft.album-assembly+thirdparty.myCollection"),
-        editionLimit: slot(RARITY, "nft.album-assembly+thirdparty.myCollection"),
+        editionNumber: slot(edition?"nft.Edition_Micro":RARITY, "nft.album-assembly+thirdparty.myCollection",edition?.editionNumber),
+        editionLimit: slot(edition?"nft.Edition_Micro":RARITY, "nft.album-assembly+thirdparty.myCollection",edition?.quantity),
         assignmentId: slot(RARITY, "nft.album-rarity-record"),
       }),
       macroMystery: group({
