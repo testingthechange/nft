@@ -8,6 +8,7 @@ export function albumArenaSchedule(c, now = Date.now()) {
  return {
   presaleOpen: now >= opens && now < launch && c.edition_locked === false,
   publicReleaseAllowed: now >= launch,
-  dropDue: now >= drop && c.release_mode === 'scheduled' && c.edition_locked === false
+  // Sold-out range locking is not execution; a sold-out room must still drop.
+  dropDue: now >= drop && c.release_mode === 'scheduled' && typeof c.edition_locked === 'boolean'
  };
 }
