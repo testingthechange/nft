@@ -65,6 +65,7 @@ export async function buildFirstBetaMetadata({env=process.env,fetcher=fetch,regi
     !/^ALBUM-BETA-share_[0-9]+$/.test(e.albumId??'')||!/^COPY-BETA-[1-9][0-9]*$/.test(e.copyNumber??''))
    throw Error('BETA_REGISTRATION_NOT_VERIFIED');
  const edition=await readPostedMicroEdition(e,{env});
+ if(e.arena&&edition)throw Error('ARENA_RECONCILED_PACKAGE_REQUIRED');
  const manifest=await readVerifiedBlockRadiusManifest({fetcher,env,shareId:e.albumId.slice('ALBUM-BETA-'.length)});
  const testPackage=registrationId==='35'&&e.albumId==='ALBUM-BETA-share_568240'&&e.copyNumber==='COPY-BETA-2'?Object.freeze({
    schemaVersion:'ajine.standard-test-package.v1',testOnly:true,
