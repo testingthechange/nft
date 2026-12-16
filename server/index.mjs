@@ -20,6 +20,7 @@ import {readDropIntake} from "./arenaDropIntake.mjs";
 import {readArenaOwnedCards} from "./arenaOwnedCards.mjs";
 import {startAlbumStandardMintWorker} from './albumStandardMintWorker.mjs';
 import {startAlbumArenaMintWorker} from './albumArenaMintWorker.mjs';
+import {startArenaMacroPurchaseOrderWorker} from './arenaMacroPurchaseOrderWorker.mjs';
 import {startArenaScheduledManufacturing} from "./arenaScheduledManufacturing.mjs";
 import {syncCampaign} from './arenaCampaignSync.mjs';
 import { readArenaCampaign } from './arenaCampaignRead.mjs';
@@ -1222,6 +1223,7 @@ createServer(async (req, res) => {
 
 // Legacy scheduled quantity injection is retired. Serial dilution is independent and operator-submitted.
 
+  startArenaMacroPurchaseOrderWorker();
   startAlbumArenaMintWorker();
   startAlbumStandardMintWorker();
   // Original-mystery worker stays OFF unless three explicit gates, database
