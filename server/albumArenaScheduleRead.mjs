@@ -1,4 +1,5 @@
 import {albumArenaSchedule} from "./albumArenaSchedulePolicy.mjs";
+import {readArenaEdition} from "./arenaEditionCalibration.mjs";
 const URL_BASE="https://directus-on-nft.onrender.com";
 export async function readAlbumArenaSchedule(share,{token,fetcher=fetch,now=Date.now()}={}){
  if(!/^share_[0-9]+$/.test(share||""))throw Error("INVALID_SHARE");
@@ -18,7 +19,8 @@ export async function readAlbumArenaSchedule(share,{token,fetcher=fetch,now=Date
  const configured=[c.opens_at,c.album_release_at,c.release_at].every(validDate)&&Date.parse(c.opens_at)<Date.parse(c.album_release_at)&&Date.parse(c.album_release_at)<=Date.parse(c.release_at);
  const active=c.status==="published"&&c.schedule_hold===false&&configured;
  const price=c.prepaid_price_cents,capacity=c.current_pool_size,ceiling=c.campaign_ceiling,first=c.first_copy_number,last=c.last_copy_number;
- const validTerms=[price,capacity,ceiling,first,last].every(Number.isSafeInteger)&&price>0&&capacity>0&&ceiling>=capacity&&first>0&&last>=first&&last-first+1>=capacity;
- const purchaseTerms=validTerms?{priceCents:price,currency:"usd",capacity,ceiling,firstCopyNumber:first,lastCopyNumber:last}:null;
- return {purchaseTerms,albumId,manifestId:c.manifest_id,presaleOpen:result.presaleOpen,publicReleaseAllowed:result.publicReleaseAllowed,dropDue:result.dropDue,dates:active?{presaleOpensAt:new Date(c.opens_at).toISOString(),albumReleaseAt:new Date(c.album_release_at).toISOString(),arenaDropAt:new Date(c.release_at).toISOString()}:null,readOnly:true};
+ const validTerms=[price,capacity,ceiling,first,last].every(Number.isSafeInteger)&&price>0&&capacity>0&&ceiling>=capacity&&first>0&&last>=first&&last-first+1===ceiling;
+ const microEdition=active&&validTerms?await readArenaEdition(c,{token,fetcher}):null;
+ const purchaseTerms=microEdition?{priceCents:price,currency:"usd",capacity,ceiling,firstCopyNumber:first,lastCopyNumber:last,microEdition}:null;
+ return {purchaseTerms,albumId,manifestId:c.manifest_id,presaleOpen:!!purchaseTerms&&result.presaleOpen,publicReleaseAllowed:!!purchaseTerms&&result.publicReleaseAllowed,dropDue:!!purchaseTerms&&result.dropDue,dates:purchaseTerms?{presaleOpensAt:new Date(c.opens_at).toISOString(),albumReleaseAt:new Date(c.album_release_at).toISOString(),arenaDropAt:new Date(c.release_at).toISOString()}:null,readOnly:true};
 }
