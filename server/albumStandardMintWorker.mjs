@@ -26,17 +26,20 @@ export function startAlbumStandardMintWorker(env=process.env){
  await source.connect();
  await source.query('BEGIN READ ONLY');
  if((await source.query('SELECT current_database() AS name')).rows[0]?.name!=='directus_h9v5')throw Error('COMMERCIAL_DB_MISMATCH');
- const {rows}=await source.query("SELECT r.id::text AS id FROM public.ajine_sandbox_registrations r WHERE r.id >= $1 AND r.arena_slot_number=0 AND (SELECT p.release_type FROM public.player_manifests p WHERE p.share_id=r.share_id ORDER BY p.id DESC LIMIT 1)='standard' ORDER BY r.id",[env.AJINE_ALBUM_STANDARD_MINT_MIN_REGISTRATION_ID]);
+ const {rows}=await source.query("SELECT r.id::text AS id, (to_jsonb(r)->>'micro_edition_snapshot' IS NOT NULL) AS edition_v2 FROM public.ajine_sandbox_registrations r WHERE r.id >= $1 AND r.arena_slot_number=0 AND (SELECT p.release_type FROM public.player_manifests p WHERE p.share_id=r.share_id ORDER BY p.id DESC LIMIT 1)='standard' ORDER BY r.id",[env.AJINE_ALBUM_STANDARD_MINT_MIN_REGISTRATION_ID]);
  await source.query('ROLLBACK');
+ // A V2 registration never enters a test ping, development premint or
+ // legacy post-mint handoff, even if a legacy switch is accidentally enabled.
+ const eligible=rows.filter(row=>row.edition_v2?(!ping&&!premint&&env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true'):true);
  if(!ping&&!premint&&env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true'){
-  for(const row of rows){
+  for(const row of eligible){
    try{
     const received=await receiveStandardRegistration(db,{registrationId:row.id,env});
     console.info('STANDARD_REGISTRATION_RECEIVED',JSON.stringify({registrationId:received.record.registration_id,copyNumber:received.record.album_copy_number}));
    }catch(error){console.warn('STANDARD_REGISTRATION_HELD',JSON.stringify({registrationId:row.id,code:/^[A-Z][A-Z0-9_]{2,100}$/.test(String(error?.message))?error.message:'UNCLASSIFIED'}));}
   }
  }
- for(const row of rows){
+ for(const row of eligible){
  if(env.AJINE_STANDARD_GATHERING_PING==='true'&&row.id!==env.AJINE_STANDARD_GATHERING_PING_REGISTRATION_ID)continue;
  if(premint){
   if(row.id!==env.AJINE_STANDARD_PREMINT_REGISTRATION_ID)continue;
@@ -47,7 +50,7 @@ export function startAlbumStandardMintWorker(env=process.env){
  const existing=await db.query('SELECT status FROM ajine_private.album_arena_mint_attempts WHERE registration_id=$1',[row.id]);
  if(existing.rows.length){
   if(env.AJINE_STANDARD_GATHERING_PING==='true')continue;
-  if(existing.rows[0].status==='stored' && env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED!=='true' && env.AJINE_MACRO_MINT_HANDOFF_ENABLED==='true'){
+  if(existing.rows[0].status==='stored' && !row.edition_v2 && env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED!=='true' && env.AJINE_MACRO_MINT_HANDOFF_ENABLED==='true'){
    const confirmed=await db.query('SELECT album_id,copy_number FROM ajine_private.album_arena_mint_attempts WHERE registration_id=$1 AND status=$2',[row.id,'stored']);
    if(confirmed.rows.length===1){
     try{await enqueueMacroMintHandoff(db,{registrationId:row.id,albumId:confirmed.rows[0].album_id,copyNumber:confirmed.rows[0].copy_number,purchaseMode:'standard',env});}
@@ -79,7 +82,7 @@ export function startAlbumStandardMintWorker(env=process.env){
   }
  }
  const result=await executeStandardMint(db,{registrationId:row.id,env});
- if(result.status==='stored' && env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED!=='true' && env.AJINE_MACRO_MINT_HANDOFF_ENABLED==='true'){
+ if(result.status==='stored' && !row.edition_v2 && env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED!=='true' && env.AJINE_MACRO_MINT_HANDOFF_ENABLED==='true'){
   const confirmed=await db.query('SELECT album_id,copy_number FROM ajine_private.album_arena_mint_attempts WHERE registration_id=$1 AND status=$2',[row.id,'stored']);
   if(confirmed.rows.length===1){
    try{await enqueueMacroMintHandoff(db,{registrationId:row.id,albumId:confirmed.rows[0].album_id,copyNumber:confirmed.rows[0].copy_number,purchaseMode:'standard',env});}
