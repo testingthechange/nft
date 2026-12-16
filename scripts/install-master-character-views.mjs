@@ -1,6 +1,6 @@
 import pg from 'pg';
 import {isDeepStrictEqual} from 'node:util';
-import {characterView, characterPageLayout, collectionCharacterOptions} from '../server/masterCharacterPageLayout.mjs';
+import {characterView, characterPageLayout, collectionCharacterOptions,releaseView,releasePageLayout,labelSerialQty} from '../server/masterCharacterPageLayout.mjs';
 const apply=process.argv.includes('--apply');
 if(process.argv.slice(2).some(x=>x!=='--apply')||(apply&&process.env.AJINE_CONFIRM_MASTER_CHARACTER_VIEWS!=='YES'))throw Error('MASTER_CHARACTER_VIEWS_CONFIRMATION_REQUIRED');
 const url=process.env.AJINE_CAMPAIGN_DATABASE_URL||process.env.DATABASE_URL;
@@ -10,8 +10,8 @@ const collection='AJINE_Characters';
 const parent='AJINE_Master_Collections';
 const json=JSON.stringify;
 
-async function setPreset(prior,master,view){
- const config=characterPageLayout(prior,master);
+async function setPreset(prior,master,view,target=collection){
+ const config=target===collection?characterPageLayout(prior,master):releasePageLayout(prior,master);
  let id=prior?.id;
  if(apply){
   if(id){
@@ -19,13 +19,42 @@ async function setPreset(prior,master,view){
   }else{
    id=(await db.query(`INSERT INTO public.directus_presets(collection,bookmark,layout,layout_query,layout_options,filter,icon)
      VALUES($1,$2,$3,$4::json,$5::json,$6::json,$7) RETURNING id`,
-     [collection,view?.bookmark??null,config.layout,json(config.layout_query),json(config.layout_options),view?json(view.filter):null,view?'folder_open':null])).rows[0].id;
+     [target,view?.bookmark??null,config.layout,json(config.layout_query),json(config.layout_options),view?json(view.filter):null,view?'folder_open':null])).rows[0].id;
   }
   const row=(await db.query('SELECT layout,layout_query,layout_options,filter,bookmark,collection FROM public.directus_presets WHERE id=$1',[id])).rows[0];
-  if(!row||row.collection!==collection||row.layout!==config.layout||!isDeepStrictEqual(row.layout_query,config.layout_query)||!isDeepStrictEqual(row.layout_options,config.layout_options)
+  if(!row||row.collection!==target||row.layout!==config.layout||!isDeepStrictEqual(row.layout_query,config.layout_query)||!isDeepStrictEqual(row.layout_options,config.layout_options)
    ||(view&&(!isDeepStrictEqual(row.filter,view.filter)||row.bookmark!==view.bookmark)))throw Error('MASTER_CHARACTER_PRESET_READBACK_FAILED:'+id);
  }
  return id??null;
+}
+const releaseCollection='AJINE_Master_Releases';
+async function configureQuantityField(target,field,label,note,{derived=false,create=false}={}){
+ const physical=(await db.query("SELECT data_type FROM information_schema.columns WHERE table_schema='public' AND table_name=$1 AND column_name=$2",[target,field])).rows;
+ if(physical.length!==1||!['integer','bigint','text'].includes(physical[0].data_type))throw Error('SERIAL_QTY_PHYSICAL_FIELD_REQUIRED:'+target+'.'+field);
+ const existing=(await db.query('SELECT id,translations,note,readonly FROM public.directus_fields WHERE collection=$1 AND field=$2',[target,field])).rows;
+ if(existing.length>1||(!existing.length&&!create))throw Error('SERIAL_QTY_METADATA_CONFLICT:'+target+'.'+field);
+ const translations=labelSerialQty(existing[0]?.translations,label);
+ if(!apply)return;
+ if(existing.length)await db.query('UPDATE public.directus_fields SET translations=$2::json,note=$3,hidden=false,readonly=$4 WHERE id=$1',[existing[0].id,json(translations),note,derived?true:existing[0].readonly]);
+ else await db.query(`INSERT INTO public.directus_fields(collection,field,interface,readonly,hidden,required,sort,translations,note)
+  VALUES($1,$2,'input',true,false,false,(SELECT coalesce(max(sort),0)+1 FROM public.directus_fields WHERE collection=$1),$3::json,$4)`,[target,field,json(translations),note]);
+ const [proof]=(await db.query('SELECT translations,hidden,readonly FROM public.directus_fields WHERE collection=$1 AND field=$2',[target,field])).rows;
+ if(!proof||proof.hidden!==false||!isDeepStrictEqual(proof.translations,translations)||(derived&&proof.readonly!==true))throw Error('SERIAL_QTY_METADATA_READBACK_FAILED:'+field);
+}
+async function configureReleasePages(groups){
+ const defaults=(await db.query(`SELECT id,layout,layout_query,layout_options FROM public.directus_presets WHERE collection=$1 AND bookmark IS NULL AND (layout IS NULL OR layout='tabular')`,[releaseCollection])).rows;
+ const globals=(await db.query(`SELECT id FROM public.directus_presets WHERE collection=$1 AND bookmark IS NULL AND "user" IS NULL AND role IS NULL`,[releaseCollection])).rows;
+ if(globals.length>1)throw Error('RELEASE_DEFAULT_CONFLICT');
+ for(const p of defaults)await setPreset(p,true,undefined,releaseCollection);
+ if(!globals.length)await setPreset(null,true,undefined,releaseCollection);
+ const result=[];
+ for(const v of groups.map(releaseView)){
+  const prior=(await db.query(`SELECT id,filter::jsonb=$3::jsonb AS matching,layout,layout_query,layout_options FROM public.directus_presets
+    WHERE collection=$1 AND bookmark=$2 AND "user" IS NULL AND role IS NULL`,[releaseCollection,v.bookmark,json(v.filter)])).rows;
+  if(prior.length>1||prior.some(p=>p.matching!==true))throw Error('SERIAL_QTY_RELEASE_BOOKMARK_CONFLICT:'+v.bookmark);
+  result.push({collection_code:v.collection_code,bookmark:v.bookmark,bookmark_id:await setPreset(prior[0],false,v,releaseCollection)});
+ }
+ return result;
 }
 try{
  await db.connect();await db.query(apply?'BEGIN':'BEGIN READ ONLY');
@@ -63,6 +92,14 @@ try{
   v.bookmark_id=await setPreset(prior[0],false,v);
  }
 
+ // Show the existing declared and planned quantities; do not create or edit any stock values.
+ await configureQuantityField(collection,'edition_limit','Planned Serial QTY','Declared character quantity. Must match its release planned quantity.');
+ await configureQuantityField(releaseCollection,'lifetime_max_supply','Planned Serial QTY','Declared quantity for the release; not a printed or distributed count.');
+ await configureQuantityField(releaseCollection,'collection_serial_count','Declared Serial QTY','Assigned destination serial range size; blank until declared. Not a printed count.',{derived:true,create:true});
+ await configureQuantityField(releaseCollection,'collection_serial_first','First Serial','First serial in the declared range.',{derived:true,create:true});
+ await configureQuantityField(releaseCollection,'collection_serial_last','Last Serial','Last serial in the declared range.',{derived:true,create:true});
+ const releaseViews=await configureReleasePages(groups);
+
  // Each actual master collection item page renders its own relational character list.
  // This updates presentation only: no character records, file references or relation definitions.
  const parentField=parentFields[0];
@@ -78,5 +115,5 @@ try{
   if(!isDeepStrictEqual(checked?.options,parentOptions)||checked.width!=='full'||!isDeepStrictEqual(checkedStatus?.display_options,statusOptions)||thumbs!==2)throw Error('MASTER_CHARACTER_PAGE_READBACK_FAILED');
  }
  await db.query('COMMIT');
- console.log(json({apply,verified:true,collection,characterCount:total,views:views.map(({collection_id,collection_code,bookmark,bookmark_id,character_count})=>({collection_id,collection_code,bookmark,bookmark_id,character_count})),readableLayouts:apply,collectionItemPages:apply,artworkFieldsVerified:true,charactersChanged:false,inventoryChanged:false,relationshipsChanged:false}));
+ console.log(json({apply,verified:true,collection,characterCount:total,views:views.map(({collection_id,collection_code,bookmark,bookmark_id,character_count})=>({collection_id,collection_code,bookmark,bookmark_id,character_count})),readableLayouts:apply,collectionItemPages:apply,serialQuantitiesVisible:apply,releaseViews,artworkFieldsVerified:true,charactersChanged:false,inventoryChanged:false,relationshipsChanged:false}));
 }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e;}finally{await db.end();}

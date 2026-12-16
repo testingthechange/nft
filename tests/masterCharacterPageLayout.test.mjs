@@ -37,3 +37,17 @@ test('collection item page displays editable existing character links without en
  assert.equal(options.other,'preserved');
  assert.deepEqual(collectionCharacterOptions(options),options);
 });
+
+test('planned serial QTY is visible on each character page, separate from declared release ranges',async()=>{
+ const {releaseView,releasePageLayout,labelSerialQty}=await import('../server/masterCharacterPageLayout.mjs');
+ const fields=characterPageLayout().layout_query.tabular.fields;
+ assert.ok(fields.includes('edition_limit'));assert.ok(fields.indexOf('edition_limit')<fields.indexOf('artwork'));
+ const page=releaseView({collection_code:'SLAB',collection_name:'Slab'});
+ assert.equal(page.bookmark,'Collection 3 — Slab');
+ assert.deepEqual(page.filter,{character:{master_collection:{collection_code:{_eq:'SLAB'}}}});
+ const releaseFields=releasePageLayout().layout_query.tabular.fields;
+ assert.equal(releaseFields.indexOf('collection_serial_count'),releaseFields.indexOf('lifetime_max_supply')+1);
+ assert.ok(releaseFields.includes('collection_serial_first'));assert.ok(releaseFields.includes('collection_serial_last'));
+ assert.deepEqual(labelSerialQty([{language:'fr-FR',translation:'Quantité'},{language:'en-US',translation:'Old'}],'Planned Serial QTY'),
+  [{language:'fr-FR',translation:'Quantité'},{language:'en-US',translation:'Planned Serial QTY'}]);
+});
