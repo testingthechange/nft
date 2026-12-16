@@ -58,7 +58,7 @@ export function buildExistingSandboxMockInventory({confirmation:c,releases}={}){
  if(inventory.length!==100||new Set(inventory.map(r=>r.serial)).size!==100)throw Error('SANDBOX_MOCK_SERIAL_RECONCILIATION_FAILED');
  return inventory;
 }
-export async function runExistingSandboxMockPull(state,{random}={}){
+export async function runExistingSandboxMockPull(state,{random,includeMockCards=false}={}){
  const inventory=buildExistingSandboxMockInventory(state);
  const reference=serial=>'MOCK-'+createHmac('sha256',localSecret).update(serial).digest('hex');
  const byRef=new Map(inventory.map(card=>[reference(card.serial),card]));
@@ -83,5 +83,6 @@ export async function runExistingSandboxMockPull(state,{random}={}){
  return {mode:'MOCK_ONLY',confirmedBatchUnits:100,mockCommonPull:10,mockNormalPull:90,uniqueDestinationSerials:100,rarityCounts,
   artworkReferencesVerified:true,artworkPairsReturned:100,artworkBytesFetched:false,replayVerified:true,overdrawRejected:true,
   historicalSourceLineageVerified:false,productionPullVerified:false,distributionEnabled:false,additionalMacroUnits:0,inventoryChanged:false,issued:false,
+  ...(includeMockCards?{mockCards:returned}:{}),
   samples:expected.map(([code])=>{const c=returned.find(r=>r.characterCode===code);return {characterCode:code,collectionRarity:c.collectionRarity,macroIntakeRarity:c.rarity,serial:c.serial,frontArtwork:c.frontArtwork,backArtwork:c.backArtwork};})};
 }
