@@ -28,6 +28,9 @@ try{
  if(apply){
   await db.query("SELECT pg_advisory_xact_lock(hashtextextended('ajine:macro:directus:report',0))");
   await db.query(await readFile(new URL('../server/migrations/macro_directus_reports.sql',import.meta.url),'utf8'));
+  await db.query(await readFile(new URL('../server/migrations/cereal_macro_accounting_report.sql',import.meta.url),'utf8'));
+  const access=(await db.query("SELECT has_table_privilege('cereal_report_reader','ajine_private.cereal_macro_journal_summary','SELECT') AND has_table_privilege('cereal_report_reader','ajine_private.cereal_macro_ledger_summary','SELECT') AS ok")).rows[0].ok;
+  if(access!==true)throw Error('CEREAL_MACRO_READ_GRANT_FAILED');
   const metadata=(await db.query(`SELECT collection,count(*)::int AS n,bool_and(readonly) AS readonly
    FROM public.directus_fields WHERE collection IN ('Macro_Journal','Macro_Ledger') GROUP BY collection`)).rows;
   if(metadata.length!==2||metadata.some(r=>r.n!==expected[r.collection]||r.readonly!==true))throw Error('DIRECTUS_FIELD_READBACK_FAILED');
@@ -53,5 +56,5 @@ try{
  const r=(await db.query(`SELECT (SELECT count(*)::int FROM ajine_private.macro_official_journal) AS journal_lines,
  (SELECT count(*)::int FROM ajine_private.macro_official_ledger) AS ledger_rows, transaction_timestamp() AS refreshed_at`)).rows[0];
  await db.query('COMMIT');
- console.log(JSON.stringify({apply,verified:apply,collections:['Macro_Journal','Macro_Ledger'],...r,readOnly:apply,refreshMode:'manual_snapshot',inventoryChanged:false,distributionChanged:false}));
+ console.log(JSON.stringify({apply,verified:apply,collections:['Macro_Journal','Macro_Ledger'],...r,readOnly:apply,refreshMode:'manual_snapshot',cerealAccountingInstalled:apply,inventoryChanged:false,distributionChanged:false}));
 }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e;}finally{await db.end();}
