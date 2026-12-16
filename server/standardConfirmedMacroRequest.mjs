@@ -1,6 +1,6 @@
 import {collection1CardSerialId} from './collections/collection1Serials.mjs';
 import {selectAvailableCollection1Candidate} from './macro/collection1AvailableSelector.mjs';
-import {readCollection1SerialArtwork} from './macro/collection1ArtworkStorage.mjs';
+import {resolveMacroProductForRoot} from './macro/macroReplacementProduct.mjs';
 import {recordCollection1MacroPrint} from './macro/collection1JournalWriter.mjs';
 
 // Dedicated client; candidate selection belongs to Macro, not Standard.
@@ -29,11 +29,10 @@ export async function confirmStandardMacroRequest(db,{verifiedRegistration,selec
  const sequence=Number(serial.slice(prefix.length));
  if(collection1CardSerialId({releaseCode:candidate.releaseCode,sequence})!==serial)throw Error('STANDARD_SERIAL_INVALID');
  if(!p&&(await db.query("SELECT 1 FROM ajine_private.collection1_inventory_journal WHERE card_serial_id=$1 AND event_type='PRINT_CONFIRMED'",[serial])).rows.length)throw Error('STANDARD_SERIAL_ALREADY_PRINTED');
- const artwork=await readCollection1SerialArtwork(db,{releaseCode:candidate.releaseCode,sequence});
- if(artwork.cardSerialId!==serial||artwork.characterCode!==candidate.characterCode||artwork.collectionCode!==candidate.collectionCode||!artwork.frontArtwork||!artwork.backArtwork)throw Error('STANDARD_ARTWORK_MISMATCH');
+ const {product,artwork}=await resolveMacroProductForRoot(db,candidate);
  const receipt=await recordCollection1MacroPrint(db,{requestId,candidate});
  if(!receipt.recorded||receipt.cardSerialId!==serial)throw Error('STANDARD_PRINT_UNCONFIRMED');
  await db.query('COMMIT');
- return {...identity,confirmed:true,assignmentRef:serial,releaseId:candidate.releaseCode,characterCode:candidate.characterCode,rarityTier:candidate.rarityTier,frontArtwork:artwork.frontArtwork,backArtwork:artwork.backArtwork,replayed:receipt.replayed};
+ return {...identity,confirmed:true,assignmentRef:product.cardSerialId,releaseId:product.releaseCode,characterCode:product.characterCode,rarityTier:product.rarityTier,frontArtwork:artwork.frontArtwork,backArtwork:artwork.backArtwork,replayed:receipt.replayed};
  }catch(e){await db.query('ROLLBACK');throw e;}
 }

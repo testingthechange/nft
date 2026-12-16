@@ -1,7 +1,7 @@
 import {prepareSecondChanceProducts} from '../secondChanceProduct.mjs';
 import {selectAvailableCollection1Candidate} from './collection1AvailableSelector.mjs';
 import {recordCollection1MacroPrint} from './collection1JournalWriter.mjs';
-import {readCollection1SerialArtwork} from './collection1ArtworkStorage.mjs';
+import {resolveMacroProductForRoot} from './macroReplacementProduct.mjs';
 
 // Trusted server-side fulfillment only. No HTTP route or Arena scheduler invokes this yet.
 // Caller must supply the locked, approved room quantity; no percentage decision here.
@@ -32,18 +32,17 @@ export async function confirmSecondChanceMacroOrder(db,{roomId,count,secret,dryR
     if(replay&&!p)throw Error('SECOND_CHANCE_JOURNAL_MISSING');
     const candidate=p?{collectionCode:'STREET-PHARAOHS',selectionOnly:true,releaseCode:p.release_code,characterCode:p.character_code,rarityTier:p.rarity_tier,cardSerialId:p.card_serial_id}:await selectAvailableCollection1Candidate({db,selection});
     if(selection==='common'&&candidate.rarityTier!=='Common')throw Error('SECOND_CHANCE_BASE_NOT_COMMON');
-    const artwork=await readCollection1SerialArtwork(db,{releaseCode:candidate.releaseCode,sequence:Number(candidate.cardSerialId.slice(-9))});
-    if(artwork.cardSerialId!==candidate.cardSerialId||artwork.characterCode!==candidate.characterCode||artwork.collectionCode!==candidate.collectionCode||!artwork.frontArtwork||!artwork.backArtwork)throw Error('SECOND_CHANCE_ARTWORK_MISMATCH');
+    const {product}=await resolveMacroProductForRoot(db,candidate);
     const receipt=await recordCollection1MacroPrint(db,{requestId:key,candidate});
     if(receipt.recorded!==true||receipt.cardSerialId!==candidate.cardSerialId||receipt.replayed!==replay||(p&&receipt.transactionId!==p.transaction_id))throw Error('SECOND_CHANCE_PRINT_UNCONFIRMED');
-    receipts.set(candidate.cardSerialId,{candidate,receipt,key});
-    cards.push({cardRef:candidate.cardSerialId,rarity:candidate.rarityTier,reserved:true});
+    receipts.set(product.cardSerialId,{candidate,product,receipt,key});
+    cards.push({cardRef:product.cardSerialId,rarity:product.macroIntakeRarity,reserved:true});
    }
    return {requestId,cards};
   }});
   const expected=prepared.products.map(p=>{
    const reward=receipts.get(p.bonusCardRef);
-   return {second_chance_id:p.secondChanceSerial,original_mystery_card_id:p.baseCardRef,reward_mystery_card_id:p.bonusCardRef,macro_allocation_ref:reward.receipt.transactionId,reward_rarity:reward.candidate.rarityTier,status:'assigned'};
+   return {second_chance_id:p.secondChanceSerial,original_mystery_card_id:p.baseCardRef,reward_mystery_card_id:p.bonusCardRef,macro_allocation_ref:reward.receipt.transactionId,reward_rarity:reward.product.rarityTier,status:'assigned'};
   });
   if(!replay){
    for(const [index,row] of expected.entries())await db.query(`INSERT INTO public."AJINE_Second_Chance_Registry"

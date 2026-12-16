@@ -44,7 +44,7 @@ test('blocks incorrect content types, truncated bytes, wrong image signatures, a
  const board={mode:'mock_sandbox_projection',identity,groups:{macroMystery:Object.fromEntries(Object.entries(values).map(([k,value])=>[k,{status:'ready',value}]))}};
  const never=()=>{throw Error('MUST_NOT_READ');};
  await assert.rejects(assembleStoredMysteryArtwork(null,{board,readArtwork:never}),/VERIFIED_GATHERING_REQUIRED/);
- await assert.rejects(assembleStoredMysteryArtwork(null,{board:{...board,mode:'verified_projection'},readArtwork:never}),/PRODUCTION_COLLECTION1_SERIAL_REQUIRED/);
+ await assert.rejects(assembleStoredMysteryArtwork({query:async()=>({rows:[]})},{board:{...board,mode:'verified_projection'},readArtwork:never}),/MACRO_REPLACEMENT_NOT_ASSIGNED/);
  await assert.rejects(assembleSandboxMockMysteryArtwork({board:{...board,identity:{...identity,registrationId:'42'}},readArtwork:never}),/MOCK_IDENTITY_REQUIRED/);
  await assert.rejects(assembleSandboxMockMysteryArtwork({board,readArtwork:async()=>({cardSerialId:'WRONG'})}),/IDENTITY_MISMATCH/);
 });

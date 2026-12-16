@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {readCollection1SerialArtwork} from './macro/collection1ArtworkStorage.mjs';
+import {resolveMacroProductForRoot} from './macro/macroReplacementProduct.mjs';
 const hash=b=>createHash('sha256').update(b).digest('hex');
 function image(bytes,sha){
  if(!Buffer.isBuffer(bytes)||!bytes.length||bytes.length>2250000||hash(bytes)!==sha)throw Error('PERMANENT_ARTIFACT_HASH_INVALID');
@@ -12,14 +12,17 @@ export async function deliverStandardPermanentArtifact(db,{registrationId,env=pr
  if(!/^[1-9][0-9]*$/.test(registrationId||''))throw Error('PERMANENT_REGISTRATION_REQUIRED');
  if((await db.query('SELECT current_database() AS name')).rows[0]?.name!=='ajine_nft_postgres')throw Error('NFT_DB_MISMATCH');
  const {rows}=await db.query('SELECT p.* FROM public."Mystery_Card_Preview_Registry" p JOIN public."Abum_Registration" r ON r.registration_id=p.registration_id AND r.album_id=p.album_id AND r.album_copy_number=p.copy_number WHERE p.registration_id=$1 AND p.assembly_status=$2 AND r.registration_status=$2',[registrationId,'verified']);
- const p=rows[0],prefix='STREET-PHARAOHS-'+p?.release_code+'-';
- if(rows.length!==1||!p.assignment_ref?.startsWith(prefix)||!/^\d{9}$/.test(p.assignment_ref.slice(prefix.length)))throw Error('PERMANENT_ASSEMBLY_REQUIRED');
+ const p=rows[0];
+ if(rows.length!==1||typeof p.assignment_ref!=='string'||!p.release_code)throw Error('PERMANENT_ASSEMBLY_REQUIRED');
  const event='macro-print:'+JSON.stringify(['standard-mystery',registrationId,p.album_id,p.copy_number]);
  const journal=(await db.query("SELECT card_serial_id,release_code,character_code,rarity_tier FROM ajine_private.collection1_inventory_journal WHERE event_key=$1 AND event_type='PRINT_CONFIRMED' AND account_code='INVENTORY_ASSET'",[event])).rows;
- if(journal.length!==1||journal[0].card_serial_id!==p.assignment_ref||journal[0].release_code!==p.release_code||journal[0].character_code!==p.character_code||journal[0].rarity_tier!==p.rarity_tier)throw Error('PERMANENT_JOURNAL_MISMATCH');
- const a=await readCollection1SerialArtwork(db,{releaseCode:p.release_code,sequence:Number(p.assignment_ref.slice(prefix.length))});
+ if(journal.length!==1)throw Error('PERMANENT_JOURNAL_MISMATCH');
+ const j=journal[0],{product,artwork:a}=await resolveMacroProductForRoot(db,{collectionCode:'STREET-PHARAOHS',selectionOnly:true,releaseCode:j.release_code,characterCode:j.character_code,rarityTier:j.rarity_tier,cardSerialId:j.card_serial_id});
+ if(product.cardSerialId!==p.assignment_ref||product.releaseCode!==p.release_code||product.characterCode!==p.character_code||product.rarityTier!==p.rarity_tier)throw Error('PERMANENT_JOURNAL_MISMATCH');
  if(a.cardSerialId!==p.assignment_ref||a.pairSha256!==p.artwork_pair_sha256||a.frontSha256!==p.front_sha256||a.backSha256!==p.back_sha256||a.characterCode!==p.character_code)throw Error('PERMANENT_ARTWORK_IDENTITY_MISMATCH');
- const payload={schemaVersion:'ajine.permanent-mystery-artifact.v1',registration_id:registrationId,album_id:p.album_id,copy_number:p.copy_number,serial:p.assignment_ref,artwork_sha256:p.artwork_pair_sha256,front:image(a.frontBytes,p.front_sha256),back:image(a.backBytes,p.back_sha256),assigned:true,finalized:true};
+ const payload={schemaVersion:'ajine.permanent-mystery-artifact.v1',registration_id:registrationId,album_id:p.album_id,copy_number:p.copy_number,serial:p.assignment_ref,
+ ...(product.collectionCode==='STREET-PHARAOHS'?{}:{collection_code:product.collectionCode,release_code:product.releaseCode}),
+ artwork_sha256:p.artwork_pair_sha256,front:image(a.frontBytes,p.front_sha256),back:image(a.backBytes,p.back_sha256),assigned:true,finalized:true};
  const c=connect?await connect():await (async()=>{if(!env.AJINE_COMMERCIAL_WRITE_DATABASE_URL)throw Error('COMMERCIAL_ARTIFACT_DATABASE_REQUIRED');const {default:pg}=await import('pg');const c=new pg.Client({connectionString:env.AJINE_COMMERCIAL_WRITE_DATABASE_URL,connectionTimeoutMillis:5000,statement_timeout:15000});await c.connect();return c;})();
  try{
  await c.query(apply?'BEGIN':'BEGIN READ ONLY');

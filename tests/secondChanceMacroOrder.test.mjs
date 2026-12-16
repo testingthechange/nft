@@ -25,6 +25,7 @@ const makeDb=()=>{
  if(q.includes('left(source_reference'))return rows(journal.filter(r=>r.source_reference.startsWith(p[0])));
  if(q.includes('JOIN ajine_private.collection1_inventory_balances'))return rows(releases.map(r=>({...r,on_hand_units:30-journal.filter(j=>j.release_code===r.release_code).length})));
  if(q.includes('ORDER BY card_serial_id'))return rows(journal.filter(j=>j.release_code===p[0]).sort((a,b)=>a.card_serial_id.localeCompare(b.card_serial_id)));
+ if(q.includes('Dilution_Serial_Log'))return rows([]);
  if(q.includes('collection1_artwork_serial_ranges')){
   if(++artReads===failArtAt)throw Error('ARTWORK_TEST_FAILURE');
   const r=releases.find(r=>r.release_code===p[0]),b=Buffer.from(r.character_code);
