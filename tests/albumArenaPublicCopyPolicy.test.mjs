@@ -8,3 +8,5 @@ test("Arena starts after final locked range matching the final ceiling",()=>{for
 test("unverified and unlocked states are held",()=>{for(const c of [null,{...campaign,edition_locked:false},{...campaign,expansion_enabled:true},{...campaign,last_copy_number:0}])assert.equal(policy({...id,arenaEnabled:true,campaign:c}).allowed,false);assert.equal(policy({...id,arenaEnabled:false,campaign}).allowed,false);assert.equal(policy({...id,campaign:null}).allowed,false);});
 
 test("ceiling mismatch or missing ceiling blocks public allocation",()=>{for(const ceiling of [undefined,500,1000,550.5])assert.equal(policy({...id,arenaEnabled:true,campaign:{...campaign,campaign_ceiling:ceiling}}).reason,"ARENA_CEILING_MISMATCH");});
+
+test('public starts after the actual reserved range in a later Edition',()=>assert.equal(policy({...id,arenaEnabled:true,campaign:{...campaign,first_copy_number:20001,last_copy_number:20550}}).firstPublicCopy,20551));
