@@ -20,7 +20,14 @@ export async function readArenaMicroRoom(db,albumId){
    LEFT JOIN public.ownership_records own ON own.share_id=r.share_id AND own.clerk_user_id=r.clerk_user_id AND own.copy_id='BETA-'||r.id::text AND own.copy_number::text='BETA-'||r.copy_number::text AND own.ownership_status='beta_registered' AND own.playback_rights='none' AND own.registered_at IS NOT NULL AND own."Order_Number__"=r.order_number AND own."Transaction_Number_"=r.transaction_number
    WHERE s.album_id=$1 AND s.active AND o.status='paid' AND o.paid_at IS NOT NULL ORDER BY s.slot_number`,[albumId,JSON.stringify(r.micro_edition_snapshot),share]);
   if(active?.n!==paidRows.length||po.paidQuantity!==paidRows.length)throw Error('ARENA_MICRO_ACTIVE_COUNT_MISMATCH');
-  const other=(await db.query('SELECT count(*)::int AS n FROM public.ajine_sandbox_registrations WHERE share_id=$1 AND copy_number BETWEEN $2 AND $3 AND NOT(id::text=ANY($4::text[]))',[share,r.micro_edition_snapshot.firstCopy,r.micro_edition_snapshot.lastCopy,paidRows.map(x=>x.registrationId).filter(Boolean)])).rows[0];
+  // Public sales may register after the reserved room range before the drop.
+  // Those verified pending Standard registrations are not pre-existing room
+  // issuance; the existing Micro journal checks still forbid prior postings.
+  const other=(await db.query(`SELECT count(*)::int AS n FROM public.ajine_sandbox_registrations x
+   WHERE x.share_id=$1 AND x.copy_number BETWEEN $2 AND $3 AND NOT(x.id::text=ANY($4::text[]))
+   AND NOT (x.arena_slot_number=0 AND x.copy_number>$5 AND x.micro_edition_snapshot=$6::jsonb
+   AND x.stripe_session_id ~ '^cs_test_' AND x.transaction_number ~ '^pi_' AND EXISTS(
+    SELECT 1 FROM public.ownership_records own WHERE own.share_id=x.share_id AND own.clerk_user_id=x.clerk_user_id AND own.copy_id='BETA-'||x.id::text AND own.copy_number::text='BETA-'||x.copy_number::text AND own.ownership_status='beta_registered' AND own."Order_Number__"=x.order_number AND own."Transaction_Number_"=x.transaction_number))`,[share,r.micro_edition_snapshot.firstCopy,r.micro_edition_snapshot.lastCopy,paidRows.map(x=>x.registrationId).filter(Boolean),po.copyRange.last,JSON.stringify(r.micro_edition_snapshot)])).rows[0];
   const conflict=(await db.query(`SELECT count(*)::int AS n FROM public.ajine_sandbox_registrations WHERE share_id=$1 AND copy_number BETWEEN (SELECT min((a->>'copyNumber')::integer) FROM jsonb_array_elements($2::jsonb) a) AND (SELECT max((a->>'copyNumber')::integer) FROM jsonb_array_elements($2::jsonb) a) AND NOT(id::text=ANY($3::text[]))`,[share,JSON.stringify(r.assignments),paidRows.map(x=>x.registrationId).filter(Boolean)])).rows[0];
   await db.query('ROLLBACK');
   return {albumId,manifestId:r.manifest_id,purchaseOrderId:po.purchaseOrderId,edition:r.micro_edition_snapshot,capacity:r.capacity,ceiling:r.ceiling,assignments:r.assignments,paidRows,otherCopies:other.n,otherRoomCopies:conflict.n};

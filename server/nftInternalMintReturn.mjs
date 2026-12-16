@@ -35,7 +35,7 @@ export async function prepareInternalMintReturn({verifiedRegistration,purchase,o
   arenaPackage=await readArenaPermanentPackage(commercial);
  }
  const historicalTest=commercial.registrationId==='35'&&commercial.albumId==='ALBUM-BETA-share_568240'&&commercial.copyNumber==='COPY-BETA-2';
- const standardPermanent=!arenaPackage&&!historicalTest&&process.env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true'&&await verifyStandardRelease(commercial.albumId.slice('ALBUM-BETA-'.length),process.env);
+ const standardPermanent=!arenaPackage&&!historicalTest&&process.env.AJINE_STANDARD_PERMANENT_METADATA_ENABLED==='true'&&await verifyStandardRelease(commercial.albumId.slice('ALBUM-BETA-'.length),process.env,{registrationId:commercial.registrationId});
  const permanentMode=!!arenaPackage||standardPermanent;
  if(edition&&!permanentMode)throw Error('MICRO_PERMANENT_MYSTERY_REQUIRED');
  const permanentMystery=arenaPackage?.mysteryCard??(standardPermanent?await readStandardPermanentMystery(commercial):null);
