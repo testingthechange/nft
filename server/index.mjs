@@ -2,7 +2,6 @@ import {cerealMicroRoute} from './cerealMicroReport.mjs';
 import {cerealMacroRoute} from './cerealMacroReport.mjs';
 import {cerealStandardPingRoute} from './cerealStandardPingReport.mjs';
 import {cerealCollection1LedgerRoute} from './cerealCollection1LedgerReport.mjs';
-import {startMacroScheduledInjection} from './macroScheduledInjection.mjs';
 import {startVerifiedMacroOriginalWorker} from './macroVerifiedStartup.mjs';
 import {albumReleaseGuardRoute} from './albumReleaseGuardRoute.mjs';
 import {readAlbumReleasePolicy} from './albumReleasePolicyRead.mjs';
@@ -1221,9 +1220,7 @@ createServer(async (req, res) => {
   console.log('AJINE NFT API listening on port ' + PORT);
   startArenaScheduledManufacturing();
 
-if (process.env.AJINE_MACRO_SCHEDULER_ENABLED === 'YES') {
-  startMacroScheduledInjection();
-}
+// Legacy scheduled quantity injection is retired. Serial dilution is independent and operator-submitted.
 
   startAlbumArenaMintWorker();
   startAlbumStandardMintWorker();
