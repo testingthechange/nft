@@ -1,6 +1,7 @@
 // Authoritative read-only beta registration evidence for the NFT mint gate.
 // Read from the saved registration and its exact purchased-copy projection.
 import pg from 'pg';
+import {readArenaRegistrationEdition} from './arenaRegistrationEditionRead.mjs';
 import {betaNftIdentity} from './pipeline1BetaNftIdentity.mjs';
 export async function readVerifiedBetaRegistration({registrationId,env=process.env,connect}={}){
  const regId=String(registrationId??'');
@@ -17,7 +18,7 @@ export async function readVerifiedBetaRegistration({registrationId,env=process.e
    const name=(await client.query('SELECT current_database() AS name')).rows[0]?.name;
    if(name!=='directus_h9v5')throw Error('DATABASE_IDENTITY_MISMATCH');
    const rows=(await client.query(
-     'SELECT id,share_id,copy_number,clerk_user_id,transaction_number,order_number,amount_cents,stripe_session_id,to_jsonb(ajine_sandbox_registrations)->\'micro_edition_snapshot\' AS micro_edition_snapshot FROM public.ajine_sandbox_registrations WHERE id::text=$1',
+     'SELECT id,share_id,copy_number,clerk_user_id,transaction_number,order_number,amount_cents,stripe_session_id,arena_slot_number,to_jsonb(ajine_sandbox_registrations)->\'micro_edition_snapshot\' AS micro_edition_snapshot FROM public.ajine_sandbox_registrations WHERE id::text=$1',
      [regId])).rows;
    if(rows.length!==1)throw Error('REGISTRATION_NOT_FOUND');
    const reg=rows[0];
@@ -34,11 +35,13 @@ export async function readVerifiedBetaRegistration({registrationId,env=process.e
       owned[0].playback_rights!=='none'||!owned[0].registered_at||
       owned[0].order_number!==reg.order_number||owned[0].transaction_number!==reg.transaction_number)
       throw Error('EXACT_COPY_OWNERSHIP_READBACK_FAILED');
+   const arena=await readArenaRegistrationEdition(client,reg);
    await client.query('ROLLBACK');
    return Object.freeze({verified:true,source:'commercial-postgres-readback',
      registrationVerified:true,paymentRecordMatched:true,ownershipVerified:true,
      registrationId:identity.registrationId,albumId:identity.albumId,copyNumber:identity.copyNumber,
      ...(reg.micro_edition_snapshot?{microEdition:reg.micro_edition_snapshot}:{}),
+     ...(arena?{arena}:{}),
      registeredOwnerId:reg.clerk_user_id,purchaseTransactionId:reg.transaction_number,
      orderNumber:reg.order_number,pricePaidCents:Number(reg.amount_cents),currency:'USD',
      registrationDate:new Date(owned[0].registered_at).toISOString()});
