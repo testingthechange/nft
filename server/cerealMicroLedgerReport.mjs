@@ -18,7 +18,13 @@ export function projectCerealMicroLedger(rows){
   const asOf=new Date(row.as_of).toISOString();
   // Older installed views remain readable; never guess the generator color.
   const backsideColor=typeof row.backside_color==='string'&&/^#[0-9a-f]{6}$/i.test(row.backside_color)?row.backside_color.toUpperCase():null;
-  return {albumId:row.album_id,albumTitle:row.album_title,edition:number(row.edition_number),quantity,available,reserved,issued,held,legacyBetaCopies,backsideColor,asOf,debits,credits,journalEntries:number(row.journal_entries),ledgerPostings:number(row.ledger_postings),balanced:true,accounts};
+  // Optional until the existing reporting view has been upgraded. Never infer burns from issued balance.
+  let editionBurned=null,earlyBurned=null;
+  if(row.edition_burned_copies!=null&&row.early_burned_copies!=null){
+   editionBurned=number(row.edition_burned_copies);earlyBurned=number(row.early_burned_copies);
+   if(editionBurned>issued||earlyBurned>editionBurned||earlyBurned>Math.min(20,quantity))throw Error('MICRO_BURN_COUNT_MISMATCH');
+  }
+  return {albumId:row.album_id,albumTitle:row.album_title,edition:number(row.edition_number),quantity,available,reserved,issued,held,legacyBetaCopies,backsideColor,editionBurned,earlyBurned,asOf,debits,credits,journalEntries:number(row.journal_entries),ledgerPostings:number(row.ledger_postings),balanced:true,accounts};
  });
  return {ok:true,schemaVersion:'cereal.micro.ledger.v1',albums};
 }
