@@ -10,3 +10,10 @@ test('projects only the existing generator edition color; old views remain reada
  delete r.backside_color;assert.equal(projectCerealMicroLedger([r]).albums[0].backsideColor,null);
  r.backside_color='invalid';assert.equal(projectCerealMicroLedger([r]).albums[0].backsideColor,null);
 });
+
+test('confirmed edition burn totals are aggregate, bounded and optional on prior view versions',()=>{
+ let r=row();r.edition_burned_copies='2';r.early_burned_copies=2;r.burn_transaction_hash='not public';
+ let a=projectCerealMicroLedger([r]).albums[0];assert.equal(a.editionBurned,2);assert.equal(a.earlyBurned,2);assert.equal(a.burn_transaction_hash,undefined);
+ assert.equal(projectCerealMicroLedger([row()]).albums[0].editionBurned,null);
+ for(const [total,early] of [[29,2],[1,2],[25,21],[-1,0]]){r=row();r.edition_burned_copies=total;r.early_burned_copies=early;assert.throws(()=>projectCerealMicroLedger([r]));}
+});
