@@ -1,4 +1,4 @@
-import {standardRegistrationEligibility} from './standardReleaseAdmission.mjs';
+import {readStandardMintCandidates} from './standardReleaseAdmission.mjs';
 import {runStandardPremintPipeline,receiveStandardRegistration} from './standardPremintPipeline.mjs';
 import pg from 'pg';
 import {gatherTestStandardPackage} from './gatherTestStandardPackage.mjs';
@@ -27,7 +27,8 @@ export function startAlbumStandardMintWorker(env=process.env){
  await source.connect();
  await source.query('BEGIN READ ONLY');
  if((await source.query('SELECT current_database() AS name')).rows[0]?.name!=='directus_h9v5')throw Error('COMMERCIAL_DB_MISMATCH');
- const {rows}=await source.query(`SELECT r.id::text AS id, (to_jsonb(r)->>'micro_edition_snapshot' IS NOT NULL) AS edition_v2 FROM public.ajine_sandbox_registrations r WHERE r.id >= $1 AND ${standardRegistrationEligibility} ORDER BY r.id`,[env.AJINE_ALBUM_STANDARD_MINT_MIN_REGISTRATION_ID]);
+ const {rows,arenaError}=await readStandardMintCandidates(source,env.AJINE_ALBUM_STANDARD_MINT_MIN_REGISTRATION_ID);
+ if(arenaError)console.warn('ARENA_STANDARD_ADMISSION_HELD',JSON.stringify({code:arenaError}));
  await source.query('ROLLBACK');
  // A V2 registration never enters a test ping, development premint or
  // legacy post-mint handoff, even if a legacy switch is accidentally enabled.
