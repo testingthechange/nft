@@ -1,4 +1,4 @@
-import {standardRegistrationEligibility} from './standardReleaseAdmission.mjs';
+import {readStandardRegistrationEligibility} from './standardReleaseAdmission.mjs';
 import pg from 'pg';
 import {Contract,JsonRpcProvider} from 'ethers';
 import {readCommercialPreprintRegistration} from './nftCommercialPreprintEvidence.mjs';
@@ -11,8 +11,7 @@ export async function prepareStandardMint({registrationId,env=process.env}={}){
  try{
  await db.query('BEGIN READ ONLY');
  if((await db.query('SELECT current_database() AS name')).rows[0]?.name!=='directus_h9v5')throw Error('DATABASE_IDENTITY_MISMATCH');
- const {rows}=await db.query(`SELECT r.id FROM public.ajine_sandbox_registrations r WHERE r.id::text=$1 AND ${standardRegistrationEligibility}`,[id]);
- if(rows.length!==1)throw Error('STANDARD_RELEASE_NOT_CONFIRMED');
+ if(!await readStandardRegistrationEligibility(db,{registrationId:id}))throw Error('STANDARD_RELEASE_NOT_CONFIRMED');
  }finally{await db.end();}
  const e=await readCommercialPreprintRegistration(id,{env});
  if(e.verified!==true||e.registrationVerified!==true||e.paymentRecordMatched!==true||e.ownershipVerified!==true||e.registrationId!==id||!/^ALBUM-BETA-share_[0-9]+$/.test(e.albumId)||!/^COPY-BETA-[1-9][0-9]*$/.test(e.copyNumber))throw Error('STANDARD_MINT_EVIDENCE_INVALID');
