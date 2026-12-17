@@ -1,6 +1,7 @@
 import pg from 'pg';
 import {enqueueMacroMintHandoff} from './macroMintHandoff.mjs';
 import {executeArenaMint} from './albumArenaMintExecution.mjs';
+import {arenaMintFailureCode} from './arenaMintReconciliation.mjs';
 import {postReconciledArenaMicroRoom} from './arenaMacroPoHandoff.mjs';
 export function startAlbumArenaMintWorker(env=process.env){
  if(env.AJINE_ALBUM_ARENA_MINT_ENABLED!=='true'||!/^share_[0-9]+$/.test(env.AJINE_ALBUM_ARENA_MINT_SHARE??'')||env.AJINE_BETA_MINT_ENDPOINT_ENABLED!=='true'||env.AJINE_AMOY_MINT_ENABLED!=='true'||env.AJINE_BETA_MINT_DELIVERY_READY!=='true'||!env.AJINE_COMMERCIAL_READONLY_DATABASE_URL||!env.AJINE_CAMPAIGN_DATABASE_URL)return;
@@ -54,7 +55,7 @@ export function startAlbumArenaMintWorker(env=process.env){
  console.info('ALBUM_ARENA_MINT',JSON.stringify({registrationId:row.id,status:result.status}));
  break;
  }
- }catch{console.warn('ALBUM_ARENA_MINT_WORKER_HELD');}
+ }catch(error){console.warn('ALBUM_ARENA_MINT_WORKER_HELD',JSON.stringify({code:arenaMintFailureCode(error)}));}
  finally{if(source)await source.end().catch(()=>{});if(db)await db.end().catch(()=>{});busy=false;}
  }
  void tick();
