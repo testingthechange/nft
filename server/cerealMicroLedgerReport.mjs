@@ -16,7 +16,9 @@ export function projectCerealMicroLedger(rows){
   const expected={edition_supply:quantity,available,reserved,issued,held};
   if(accounts.some(a=>(a.account==='edition_supply'?a.credits-a.debits:a.debits-a.credits)!==expected[a.account])||accounts.reduce((s,a)=>s+a.debits,0)!==debits||accounts.reduce((s,a)=>s+a.credits,0)!==credits)throw Error('MICRO_LEDGER_ACCOUNT_MISMATCH');
   const asOf=new Date(row.as_of).toISOString();
-  return {albumId:row.album_id,albumTitle:row.album_title,edition:number(row.edition_number),quantity,available,reserved,issued,held,legacyBetaCopies,asOf,debits,credits,journalEntries:number(row.journal_entries),ledgerPostings:number(row.ledger_postings),balanced:true,accounts};
+  // Older installed views remain readable; never guess the generator color.
+  const backsideColor=typeof row.backside_color==='string'&&/^#[0-9a-f]{6}$/i.test(row.backside_color)?row.backside_color.toUpperCase():null;
+  return {albumId:row.album_id,albumTitle:row.album_title,edition:number(row.edition_number),quantity,available,reserved,issued,held,legacyBetaCopies,backsideColor,asOf,debits,credits,journalEntries:number(row.journal_entries),ledgerPostings:number(row.ledger_postings),balanced:true,accounts};
  });
  return {ok:true,schemaVersion:'cereal.micro.ledger.v1',albums};
 }
