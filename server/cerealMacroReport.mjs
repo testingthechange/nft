@@ -1,4 +1,5 @@
 import pg from 'pg';
+import {readCerealMacroPulls} from './cerealMacroPullsReport.mjs';
 import {readCerealMacroAccounting} from './cerealMacroAccountingReport.mjs';
 
 export function reconcileMacro(rows, capacity) {
@@ -29,13 +30,14 @@ export async function readCerealMacro(){
 }
 export async function cerealMacroRoute(req,res,path,json){
  const accounting=path==='/api/public/cereal/macro/ledger';
- if(!accounting&&path!=='/api/public/cereal/macro')return false;
+ const pulls=path==='/api/public/cereal/macro/pulls';
+ if(!accounting&&!pulls&&path!=='/api/public/cereal/macro')return false;
  const origin=process.env.AJINE_CEREAL_REPORT_ORIGIN;
  if(process.env.AJINE_CEREAL_REPORT_ENABLED!=='YES'||!origin){json(res,503,{ok:false});return true;}
  if(req.headers.origin && req.headers.origin!==origin){json(res,403,{ok:false});return true;}
  res.setHeader('Access-Control-Allow-Origin',origin);
  res.setHeader('Vary','Origin');
  if(req.method!=='GET'){json(res,405,{ok:false});return true;}
- try{json(res,200,await (accounting?readCerealMacroAccounting():readCerealMacro()));}catch{json(res,503,{ok:false});}
+ try{json(res,200,await (accounting?readCerealMacroAccounting():pulls?readCerealMacroPulls():readCerealMacro()));}catch{json(res,503,{ok:false});}
  return true;
 }
