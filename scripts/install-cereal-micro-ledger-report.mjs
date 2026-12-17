@@ -13,6 +13,7 @@ try{
  const sql=await readFile(new URL('../server/migrations/cereal_micro_ledger_report.sql',import.meta.url),'utf8');
  await db.query(sql.replace(/^BEGIN;\s*/i,'').replace(/\s*COMMIT;\s*$/i,''));
  const report=projectCerealMicroLedger((await db.query('SELECT * FROM ajine_private.cereal_micro_ledger_report')).rows);
+ if(report.albums.some(a=>!a.backsideColor))throw Error('MICRO_BACKSIDE_COLOR_NOT_VERIFIED');
  if(!report.albums.some(a=>a.albumId==='ALBUM-BETA-share_475784'&&a.edition===1&&a.balanced))throw Error('BETA_MAX_LEDGER_NOT_VERIFIED');
  await db.query(apply?'COMMIT':'ROLLBACK');
  console.log(JSON.stringify({apply,verified:true,albums:report.albums,inventoryChanged:false,mysteryChanged:false},null,2));

@@ -26,7 +26,8 @@ SELECT c.album_id,c.album_title,e.edition_number,i.edition_quantity,i.available_
  i.issued_copies,i.held_copies,i.as_of,t.total_debits,t.total_credits,t.accounts,
  j.journal_entries,j.ledger_postings,j.legacy_beta_copies,
  (j.balanced AND t.valid_lines AND j.ledger_postings=(SELECT count(*) FROM public."Micro_Ledger" l WHERE l.album_edition=e.id)
-  AND e.edition_quantity=i.edition_quantity AND t.total_debits=t.total_credits) AS balanced
+  AND e.edition_quantity=i.edition_quantity AND t.total_debits=t.total_credits) AS balanced,
+ e.backside_color AS backside_color
 FROM public."Micro_Inventory" i
 JOIN public."Edition_Micro" e ON e.id=i.album_edition
 JOIN public."AJINE_Album_Campaigns" c ON c.id=e.album_campaign
