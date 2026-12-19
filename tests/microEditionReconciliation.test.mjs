@@ -36,3 +36,20 @@ test('fails closed on missing duplicate cross-edition or unknown events and unex
  assert.throws(()=>reconcileMicroEdition({...input,inventory:{...inventory,held_copies:1,available_copies:19948}}));
  assert.throws(()=>reconcileMicroEdition({...input,edition:{...edition,edition_number:2}}));
 });
+
+test('reservation, expiration and re-reservation preserve append-only history and availability',()=>{
+ const base='arena-room:12345678-1234-1234-1234-123456789abc:aaaaaaaa-aaaa-aaaa-aaaa-000000000001';
+ const entry=(action,event_type,recorded_at,ref=base)=>({album_edition:2,copy_number:52,event_ref:ref+':'+action+':micro',event_type,recorded_at});
+ const reserve=entry('reserve','arena_room_reserved','2027-01-01T00:00:00Z');
+ const release=entry('release','arena_room_released','2027-01-02T00:00:00Z');
+ const reservedInventory={...inventory,reserved_copies:1,available_copies:19948};
+ const held=reconcileMicroEdition({...input,inventory:reservedInventory,copyLog:[...copyLog,reserve]});
+ assert.equal(held.reservedRegular,1);assert.equal(held.preview.copyNumbers[0],53);
+ const returned=reconcileMicroEdition({...input,copyLog:[...copyLog,reserve,release]});
+ assert.equal(returned.preview.copyNumbers[0],52);
+ const claim=entry('claim','arena_room_claimed','2027-01-01T12:00:00Z');
+ const claimed=reconcileMicroEdition({...input,inventory:{...inventory,issued_copies:52,available_copies:19948},copyLog:[...copyLog,reserve,claim]});
+ assert.equal(claimed.issuedRegular,27);assert.equal(claimed.preview.copyNumbers[0],53);
+ assert.throws(()=>reconcileMicroEdition({...input,copyLog:[...copyLog,reserve,claim,release]}),/INVALID_TRANSITION/);
+ assert.throws(()=>reconcileMicroEdition({...input,copyLog:[...copyLog,release]}),/INVALID_TRANSITION/);
+});
