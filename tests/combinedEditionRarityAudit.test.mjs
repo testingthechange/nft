@@ -1,17 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {projectEditionRarityAudit,readEditionRarityAudit} from '../server/combinedEditionRarityAudit.mjs';
+import {tiers,commonCharacters} from '../server/macroEditionOne.mjs';
 const edition={id:2,edition_number:1,edition_quantity:20000,first_copy_number:1,last_copy_number:20000};
 const inventory={album_edition:2,edition_quantity:20000,issued_copies:51,held_copies:0,reserved_copies:0,available_copies:19949};
 const copyLog=Array.from({length:51},(_,i)=>({album_edition:2,copy_number:i+1,event_type:'arena_issued'}));
-const tierList=['Ultimate','Mega Grail','Grail','Legendary','Ultra Rare','Medium Rare','Rare','Rare','Rare','Uncommon','Uncommon','Common','Common'];
-const caps=[1,2,400,4000,40000,100000,100000,100000,200000,2000000,2000000,17727779,17727818];
+const slots=tiers.flatMap(t=>Array.from({length:t.characters},(_,i)=>({rarity:t.rarity,capacity:t.rarity==='Common'?commonCharacters[i].capacity:t.capacity/t.characters})));
+const tierList=slots.map(s=>s.rarity),caps=slots.map(s=>s.capacity);
 const macroRoot=caps.map((capacity,i)=>({release_code:'R'+i,rarity_tier:tierList[i],capacity,available:capacity-(i===12?51:0),unavailable:i===12?51:0}));
 const macroLedger={available:39999949,reserved:0,issued:51};
 const base={edition,inventory,copyLog,macroRoot,macroLedger};
 test('target counts unique copies, not two rare events; historical unknowns produce a range',()=>{
  const a=projectEditionRarityAudit(base);
  assert.equal(a.micro.recognized,1605);assert.equal(a.micro.issuedRecognized,25);
+ assert.equal(a.macroGlobal.rootAvailableByTier['ultra grail'],40);
  assert.equal(a.baseAdditionalMacroOnly,355);assert.equal(a.targetUniqueQualifyingCopies,1960);
  assert.equal(a.scenarios.rareAndAbove.additionalMacroOnlyRequiredMin,329);
  assert.equal(a.scenarios.rareAndAbove.additionalMacroOnlyRequiredMax,355);
@@ -46,4 +48,9 @@ test('wrong database rolls back and no other SQL is executed',async()=>{
  const q=[];const db={query:async sql=>{q.push(sql);return {rows:[{name:'wrong'}]};}};
  await assert.rejects(readEditionRarityAudit(db,2),/NFT_DB_MISMATCH/);
  assert.deepEqual(q,['BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY','SELECT current_database() AS name','ROLLBACK']);
+});
+
+test('unknown future tiers are named rather than silently treated as rare',()=>{
+ const rows=macroRoot.map((r,i)=>i===0?{...r,rarity_tier:'Unknown Future Tier'}:r);
+ assert.throws(()=>projectEditionRarityAudit({...base,macroRoot:rows}),/RARITY_TIER_UNRECOGNIZED:.*Unknown Future Tier/);
 });
