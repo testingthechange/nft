@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {arenaRoomReservationPolicy,macroMatchesRoomSelection} from './arenaRoomReservationPolicy.mjs';
 import {planReservedArenaDrop} from './arenaRoomDrop.mjs';
 import {planArenaInventoryMovement} from './arenaInventoryLifecycle.mjs';
 import {foldMicroCopyLog,recognizedEditionOneCopies} from './microEditionReconciliation.mjs';
@@ -41,13 +42,13 @@ async function macroTransfer(db,e,root,stamp,claim=false){
  ($1,2,$2,$3,'INVENTORY_ASSET',$5,$4,'STREET-PHARAOHS',$6,$7,$8,$9,$12,$10,$11)`,
  [transaction,event,type,reserve?1:0,reserve?0:1,root.release_code,root.character_code,root.rarity_tier,prefix,ref,stamp,root.root_serial]);
 }
-async function verifyRootAvailable(db,root){
+async function verifyRootAvailable(db,root,macroSelection){
  const opening=await one(db,`SELECT first_serial,last_serial,serial_prefix FROM ajine_private.collection1_inventory_journal WHERE event_type='OPENING_BALANCE' AND account_code='INVENTORY_ASSET' AND release_code=$1 AND character_code=$2 AND rarity_tier=$3`,[root.release_code,root.character_code,root.rarity_tier]);
  if(root.root_serial<opening.first_serial||root.root_serial>opening.last_serial||!root.root_serial.startsWith(opening.serial_prefix+'-')||!/^\d{9}$/.test(root.root_serial.slice(opening.serial_prefix.length+1)))throw Error('ARENA_PAIRED_ROOT_RANGE');
  const unavailable=await read(db,`SELECT 1 FROM ajine_private.collection1_inventory_journal j WHERE j.card_serial_id=$1 AND ${unavailableMacroPredicate}`,[root.root_serial]);
  // First beta rooms offer actual undiluted Commons, not diluted rare replacements.
  const replaced=await read(db,'SELECT 1 FROM public."Dilution_Serial_Log" WHERE source_serial=$1',[root.root_serial]);
- if(unavailable.length||replaced.length||root.rarity_tier!=='Common')throw Error('ARENA_PAIRED_ROOT_UNAVAILABLE');
+ if(unavailable.length||replaced.length||!macroMatchesRoomSelection(root.rarity_tier,macroSelection))throw Error('ARENA_PAIRED_ROOT_UNAVAILABLE');
 }
 async function saveMicro(db,b,stamp){
  const r=await one(db,'UPDATE public."Micro_Inventory" SET available_copies=$2,reserved_copies=$3,issued_copies=$4,as_of=$5 WHERE id=$1 RETURNING *',[b.id,b.available_copies,b.reserved_copies,b.issued_copies,stamp]);
@@ -61,35 +62,40 @@ async function readMicro(db,editionId){
  const logs=await read(db,'SELECT album_edition,copy_number,event_type,event_ref,recorded_at::text AS recorded_at FROM public."Micro_Copy_Log" WHERE album_edition=$1',[editionId]);
  const occupied=foldMicroCopyLog(edition,logs);
  if(accounts.filter(x=>x!=='available').some(a=>occupied.filter(x=>x.state===a).length!==b[a+'_copies']))throw Error('ARENA_PAIRED_OCCUPANCY');
- return {edition,b,occupied};
+ return {edition,b,occupied,logs};
 }
 const rootFromCandidate=c=>({root_serial:c.cardSerialId,release_code:c.releaseCode,character_code:c.characterCode,rarity_tier:c.rarityTier});
 // Internal transaction body. Deliberately not exported or connected to a route.
 // This first DB test uses only synthetic giveaway rooms; actual winner evidence,
 // claim deadlines and concurrent Standard Micro issuance still need integration.
 async function reserveCommon(db,room,asOf){
- const {edition,b,occupied}=await readMicro(db,room.albumEdition);
+ return reserveConfiguredPairs(db,room,asOf,{microSelection:'common_sequential',macroSelection:'common'});
+}
+async function reserveConfiguredPairs(db,room,asOf,settings){
+ const policy=arenaRoomReservationPolicy({...settings,distributionType:room.distributionType,priceCents:room.priceCents});
+ const {edition,b,occupied,logs}=await readMicro(db,room.albumEdition);
  if(edition.edition_number!==1||edition.edition_quantity!==20000||edition.first_copy_number!==1||edition.last_copy_number!==20000)throw Error('ARENA_PAIRED_EDITION_REQUIRED');
- const selections=planMicroCopySelection({edition,inventory:b,occupiedCopies:occupied,quantity:room.offerQuantity,selection:{mode:'common_sequential'},rarityInventory:{albumEdition:edition.id,complete:true,verified:true,rareCopies:recognizedEditionOneCopies().map(x=>({copyNumber:x.copyNumber,rarity:'recognized_pattern'}))}});
+ const selections=planMicroCopySelection({edition,inventory:b,occupiedCopies:occupied,quantity:room.offerQuantity,selection:{mode:policy.microSelection},rarityInventory:{albumEdition:edition.id,complete:true,verified:true,rareCopies:recognizedEditionOneCopies().map(x=>({copyNumber:x.copyNumber,rarity:'recognized_pattern'}))}});
  const before=await macroBalances(db),units=[];
  // Select and write each under the same lock. Subsequent selections exclude this
  // transaction's own reservations. A failed candidate rolls back the entire room.
  for(const copyNumber of selections.copyNumbers){
   let root;
   for(let attempt=0;attempt<100;attempt++){
-   const candidate=rootFromCandidate(await selectAvailableCollection1Candidate({db,selection:'common'}));
+   const candidate=rootFromCandidate(await selectAvailableCollection1Candidate({db,...policy.macroSelector}));
    if((await read(db,'SELECT 1 FROM public."Dilution_Serial_Log" WHERE source_serial=$1',[candidate.root_serial])).length===0){root=candidate;break;}
   }
-  if(!root)throw Error('ARENA_PAIRED_COMMON_EXHAUSTED');
-  await verifyRootAvailable(db,root);
+  if(!root)throw Error('ARENA_PAIRED_ELIGIBLE_STOCK_EXHAUSTED');
+  await verifyRootAvailable(db,root,policy.macroSelection);
   const u={reservationId:randomUUID(),roomId:room.id,albumEdition:room.albumEdition,copyNumber,macroSerial:root.root_serial,microState:'available',macroState:'available'};
   // Each one-unit plan shares the original room ID and paired references.
   const e=planArenaInventoryMovement({room:{...room,offerQuantity:1},units:[u],action:'reserve',asOf}).entries[0];
-  const stamp=new Date(asOf);
+  const prior=logs.filter(l=>l.copy_number===copyNumber).reduce((m,l)=>Math.max(m,Date.parse(l.recorded_at)||0),0);
+  const stamp=new Date(Math.max(Date.parse(asOf),prior+1));
   await db.query(`INSERT INTO ajine_private.arena_paired_reservations(id,room_id,album_edition,copy_number,root_serial,release_code,character_code,rarity_tier,state,created_at)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,'reserved',$9)`,[u.reservationId,room.id,room.albumEdition,copyNumber,root.root_serial,root.release_code,root.character_code,root.rarity_tier,stamp]);
   await microPost(db,b,e,stamp);await macroTransfer(db,e,root,stamp);
-  units.push({...u,microState:'reserved',macroState:'reserved'});
+  units.push({...u,macroRarity:root.rarity_tier,macroRelease:root.release_code,macroCharacter:root.character_code,microState:'reserved',macroState:'reserved'});
  }
  await saveMicro(db,b,new Date(asOf));
  const after=await macroBalances(db);
@@ -223,6 +229,11 @@ export async function dryRunReservedArenaDrop(db,{editionId=2,pairedMigration,dr
   await db.query('INSERT INTO public."Arena_Rooms"(id,room_number,album_edition,offer_quantity,distribution_type,drop_at,state) VALUES($1,$2,$3,3,$4,$5,$6)',[id,'ROLLBACK-DROP-'+id,editionId,'giveaway',dropAt,'draft']);
   await db.query('INSERT INTO ajine_private.arena_reserved_room_terms(room_id,album_edition,offer_quantity,entry_capacity,distribution_type,price_cents,drop_at,claim_deadline) VALUES($1,$2,3,3,$3,0,$4,$5)',[id,editionId,'giveaway',dropAt,claimDeadline]);
   const units=await reserveCommon(db,room,asOf);
+  if((await one(db,"SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='Arena_Rooms' AND column_name='reserved_pairs') AS installed")).installed){
+   await db.query("SELECT set_config('ajine.arena_room_reservation','yes',true)");
+   await db.query('UPDATE public."Arena_Rooms" SET state=$2,reserved_pairs=$3::jsonb WHERE id=$1',[id,'reserved',JSON.stringify(roomReceipt(units))]);
+   await db.query("SELECT set_config('ajine.arena_room_reservation','no',true)");
+  }
   await db.query('UPDATE public."Arena_Rooms" SET state=$2 WHERE id=$1',[id,'entry_open']);
   for(let i=0;i<2;i++)await db.query('INSERT INTO ajine_private.arena_reserved_room_entries(room_id,id,owner_ref,entered_at) VALUES($1,$2,$3,$4)',[id,randomUUID(),'user_Rollback'+i,new Date(now+1)]);
   const result=await dropReservedRoom(db,id,{asOf:dropAt,random:()=>0});
@@ -235,4 +246,90 @@ export async function dryRunReservedArenaDrop(db,{editionId=2,pairedMigration,dr
   await db.query('ROLLBACK');
   return {editionId,offered:3,entrants:2,winners:2,released:1,newInventorySelectionsAtDrop:0,microBalanced:true,macroBalanced:true,replayStable:true,rolledBack:true,inventoryChanged:false,roomOpened:false};
  }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e;}
+}
+
+
+const isRoomId=id=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id??'');
+function roomReceipt(units){
+ const patterns=new Map(recognizedEditionOneCopies().map(x=>[x.copyNumber,x.groups]));
+ return units.map(u=>({reservationId:u.reservationId,microCopyNumber:u.copyNumber,microRarity:patterns.has(u.copyNumber)?'Rare':'Common',microPatterns:patterns.get(u.copyNumber)??[],macroSerial:u.macroSerial,macroRarity:u.macroRarity,macroRelease:u.macroRelease,macroCharacter:u.macroCharacter})).sort((a,b)=>a.microCopyNumber-b.microCopyNumber);
+}
+function receiptMatches(receipt,actual){
+ return Array.isArray(receipt)&&receipt.length===actual.length&&receipt.every((r,i)=>r.reservationId===actual[i].id&&r.microCopyNumber===actual[i].copy_number&&r.macroSerial===actual[i].root_serial&&r.macroRarity===actual[i].rarity_tier&&r.macroRelease===actual[i].release_code&&r.macroCharacter===actual[i].character_code);
+}
+// Admin-only transaction body. A saved Directus draft is inert until explicit
+// reservation. No entry opens and no NFT, registration, or payment is created.
+async function reserveRoomDraft(db,roomId){
+ await db.query("SELECT pg_advisory_xact_lock(hashtext('collection1-macro-print'))");
+ const r=await one(db,'SELECT * FROM public."Arena_Rooms" WHERE id=$1 FOR UPDATE',[roomId]);
+ if(r.state==='reserved'){
+  const actual=await read(db,'SELECT * FROM ajine_private.arena_paired_reservations WHERE room_id=$1 ORDER BY copy_number',[roomId]);
+  const t=await one(db,'SELECT * FROM ajine_private.arena_reserved_room_terms WHERE room_id=$1',[roomId]);
+  if(actual.length!==r.offer_quantity||actual.some(x=>x.state!=='reserved')||!receiptMatches(r.reserved_pairs,actual)||t.album_edition!==r.album_edition||t.offer_quantity!==r.offer_quantity||t.entry_capacity!==r.entry_capacity||t.price_cents!==r.price_cents||t.distribution_type!==r.distribution_type||new Date(t.drop_at).getTime()!==new Date(r.drop_at).getTime()||new Date(t.claim_deadline).getTime()!==new Date(r.claim_deadline).getTime())throw Error('ARENA_ROOM_RESERVATION_REPLAY_CONFLICT');
+  return {roomId,quantity:actual.length,state:'reserved',pairs:r.reserved_pairs,replayed:true,roomOpened:false};
+ }
+ const now=new Date((await one(db,'SELECT clock_timestamp() AS now')).now),drop=new Date(r.drop_at),deadline=new Date(r.claim_deadline);
+ if(r.state!=='draft'||r.reserved_pairs!==null||!Number.isSafeInteger(r.offer_quantity)||r.offer_quantity<1||r.offer_quantity>200||!Number.isSafeInteger(r.entry_capacity)||r.entry_capacity<1||
+ !r.drop_at||!r.claim_deadline||!Number.isFinite(drop.getTime())||!Number.isFinite(deadline.getTime())||drop<=now||deadline<=drop)throw Error('ARENA_ROOM_DRAFT_TERMS_INVALID');
+ const campaign=await one(db,'SELECT a.release_type,a.status FROM public."Edition_Micro" e JOIN public."AJINE_Album_Campaigns" a ON a.id=e.album_campaign WHERE e.id=$1',[r.album_edition]);
+ if(campaign.release_type!=='arena'||campaign.status!=='published')throw Error('ARENA_ROOM_EDITION_NOT_PUBLISHED');
+ const room={id:roomId,albumEdition:r.album_edition,offerQuantity:r.offer_quantity,distributionType:r.distribution_type,priceCents:r.price_cents,claimDeadline:deadline.toISOString(),state:'draft'};
+ const settings={microSelection:r.micro_selection,macroSelection:r.macro_selection};
+ arenaRoomReservationPolicy({...settings,distributionType:room.distributionType,priceCents:room.priceCents});
+ if((await read(db,'SELECT 1 FROM ajine_private.arena_paired_reservations WHERE room_id=$1',[roomId])).length)throw Error('ARENA_ROOM_DRAFT_ALREADY_HAS_PAIRS');
+ const units=await reserveConfiguredPairs(db,room,now.toISOString(),settings);
+ const pairs=roomReceipt(units);
+ await db.query('INSERT INTO ajine_private.arena_reserved_room_terms(room_id,album_edition,offer_quantity,entry_capacity,distribution_type,price_cents,drop_at,claim_deadline) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[roomId,r.album_edition,r.offer_quantity,r.entry_capacity,r.distribution_type,r.price_cents,drop,deadline]);
+ const actual=await read(db,'SELECT * FROM ajine_private.arena_paired_reservations WHERE room_id=$1 ORDER BY copy_number',[roomId]);
+ if(actual.length!==r.offer_quantity||actual.some(x=>x.state!=='reserved')||!receiptMatches(pairs,actual))throw Error('ARENA_ROOM_RESERVATION_RECEIPT_CONFLICT');
+ await refreshArenaMacroReports(db);
+ await db.query("SELECT set_config('ajine.arena_room_reservation','yes',true)");
+ const saved=await one(db,'UPDATE public."Arena_Rooms" SET state=$2,reserved_pairs=$3::jsonb WHERE id=$1 AND state=$4 RETURNING state,reserved_pairs',[roomId,'reserved',JSON.stringify(pairs),'draft']);
+ await db.query("SELECT set_config('ajine.arena_room_reservation','no',true)");
+ if(saved.state!=='reserved'||!receiptMatches(saved.reserved_pairs,actual))throw Error('ARENA_ROOM_RESERVATION_READBACK');
+ return {roomId,quantity:pairs.length,state:saved.state,pairs:saved.reserved_pairs,replayed:false,roomOpened:false};
+}
+async function roomTransaction(db,body,{rollback=false}={}){
+ await db.query('BEGIN');
+ try{
+  if((await one(db,'SELECT current_database() AS name')).name!=='ajine_nft_postgres')throw Error('NFT_DB_MISMATCH');
+  await db.query("SET LOCAL lock_timeout='5s'");
+  const result=await body();
+  await db.query('SET CONSTRAINTS ALL IMMEDIATE');
+  await db.query(rollback?'ROLLBACK':'COMMIT');return result;
+ }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e;}
+}
+async function ensureRoomSchema(db,{pairedMigration,dropMigration,controlsMigration}={}){
+ if(!pairedMigration?.includes('arena_paired_reservations')||!dropMigration?.includes('arena_reserved_drop_runs')||!controlsMigration?.includes('reserved_pairs'))throw Error('ARENA_ROOM_MIGRATIONS_REQUIRED');
+ await db.query("SELECT pg_advisory_xact_lock(hashtext('collection1-macro-print'))");
+ if(!(await one(db,"SELECT to_regclass('ajine_private.arena_paired_reservations')::text AS name")).name)await db.query(pairedMigration);
+ await db.query(dropMigration);
+ await db.query(controlsMigration);
+}
+export async function installArenaRoomReservationControls(db,migrations){
+ return roomTransaction(db,async()=>{await ensureRoomSchema(db,migrations);return {schemaInstalled:true,inventoryChanged:false,roomOpened:false};});
+}
+export async function runArenaRoomReservation(db,{roomId}={}){
+ if(!isRoomId(roomId))throw Error('ARENA_ROOM_ID_INVALID');
+ return roomTransaction(db,()=>reserveRoomDraft(db,roomId));
+}
+export async function dryRunArenaRoomReservation(db,{editionId=2,quantity=3,...migrations}={}){
+ if(!Number.isSafeInteger(editionId)||editionId<1||!Number.isSafeInteger(quantity)||quantity<1||quantity>200)throw Error('ARENA_ROOM_TEST_INVALID');
+ return roomTransaction(db,async()=>{
+  await ensureRoomSchema(db,migrations);
+  const initial=(await readMicro(db,editionId)).b,macroInitial=await macroBalances(db);
+  const now=Date.now(),drop=new Date(now+3600000),deadline=new Date(now+86400000),outputs=[];
+  for(const [distribution,qty,price,micro,macro] of [['giveaway',quantity,0,'common_sequential','common'],['purchase_offer',3,3000,'recognized_sequential','Rare']]){
+   const id=randomUUID();
+   await db.query('INSERT INTO public."Arena_Rooms"(id,room_number,album_edition,offer_quantity,distribution_type,drop_at,state,entry_capacity,price_cents,claim_deadline,micro_selection,macro_selection) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',[id,'ROLLBACK-RESERVATION-'+id,editionId,qty,distribution,drop,'draft',qty,price,deadline,micro,macro]);
+   const out=await reserveRoomDraft(db,id),replay=await reserveRoomDraft(db,id);
+   if(out.quantity!==qty||!replay.replayed||JSON.stringify(out.pairs)!==JSON.stringify(replay.pairs)||out.pairs.some(p=>p.microRarity!==(distribution==='giveaway'?'Common':'Rare')||!macroMatchesRoomSelection(p.macroRarity,macro)))throw Error('ARENA_ROOM_TEST_RECEIPT_CONFLICT');
+   outputs.push({distribution,quantity:qty,pairs:out.pairs});
+  }
+  const final=(await readMicro(db,editionId)).b,macroFinal=await macroBalances(db),n=quantity+3;
+  const pairs=outputs.flatMap(x=>x.pairs);
+  if(new Set(pairs.map(p=>p.microCopyNumber)).size!==n||new Set(pairs.map(p=>p.macroSerial)).size!==n||final.available_copies!==initial.available_copies-n||final.reserved_copies!==initial.reserved_copies+n||final.issued_copies!==initial.issued_copies||final.held_copies!==initial.held_copies||
+   macroFinal.available!==macroInitial.available-n||macroFinal.reserved!==macroInitial.reserved+n||macroFinal.issued!==macroInitial.issued)throw Error('ARENA_ROOM_TEST_BALANCE_CONFLICT');
+  return {editionId,rooms:outputs.map(x=>({...x,pairs:x.pairs.length>10?x.pairs.slice(0,5):x.pairs})),totalReserved:n,microBalanced:true,macroBalanced:true,replayStable:true,rolledBack:true,inventoryChanged:false,roomOpened:false};
+ },{rollback:true});
 }
