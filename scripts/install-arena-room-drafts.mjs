@@ -1,5 +1,6 @@
 import {pathToFileURL} from 'node:url';
 const collection='Arena_Rooms',edition='Edition_Micro';
+const reservationFields=new Set(['entry_capacity','price_cents','claim_deadline','micro_selection','macro_selection','reserved_pairs']);
 const mk=(field,type,meta={},schema={})=>({field,type,schema:{is_nullable:false,...schema},meta:{interface:'input',required:true,hidden:false,readonly:false,...meta}});
 const fields=[
  mk('room_number','string',{note:'Unique room identifier; independent of participant seats.'},{is_unique:true}),
@@ -18,7 +19,7 @@ export async function installArenaRoomDrafts(api,{apply=false}={}){
  const exists=collections.some(c=>c.collection===collection);
  const old=exists?await api('/fields/'+collection):[];
  const validate=(actual,complete=false)=>{
-  if(actual.some(f=>f.field!=='id'&&!fields.some(s=>s.field===f.field))||(complete&&!actual.some(f=>f.field==='id'&&f.type==='uuid')))throw Error('ARENA_ROOM_COLLECTION_CONFLICT');
+  if(actual.some(f=>f.field!=='id'&&!reservationFields.has(f.field)&&!fields.some(s=>s.field===f.field))||(complete&&!actual.some(f=>f.field==='id'&&f.type==='uuid')))throw Error('ARENA_ROOM_COLLECTION_CONFLICT');
   for(const f of fields){const a=actual.find(x=>x.field===f.field);if(!a){if(complete)throw Error('ARENA_ROOM_FIELD_MISSING:'+f.field);continue;}
    if(a.type!==f.type||a.schema?.is_nullable!==false||a.meta?.readonly!==f.meta.readonly||(f.field==='room_number'&&a.schema?.is_unique!==true)||(f.field==='state'&&a.schema?.default_value!=='draft'))throw Error('ARENA_ROOM_FIELD_CONFLICT:'+f.field);
   }
