@@ -17,7 +17,7 @@ export async function confirmSecondChanceMacroOrder(db,options={}){
  }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e;}
 }
 // Used by the room PO orchestrator. The outer PO owns the single transaction.
-export async function confirmSecondChanceMacroOrderInTransaction(db,{roomId,count,secret,dryRun=false}={}){
+export async function confirmSecondChanceMacroOrderInTransaction(db,{roomId,count,secret,dryRun=false,env=process.env}={}){
  if(typeof roomId!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(roomId)||!Number.isSafeInteger(count)||count<1||count>100000||typeof secret!=='string'||secret.length<32)throw Error('INVALID_SECOND_CHANCE_ROOM_ORDER');
  if(typeof dryRun!=='boolean'||roomId.startsWith('ROLLBACK-')!==dryRun)throw Error('SECOND_CHANCE_TEST_ROOM_MODE_MISMATCH');
  const orderId='second-chance-room:'+roomId;
@@ -27,6 +27,8 @@ export async function confirmSecondChanceMacroOrderInTransaction(db,{roomId,coun
   const readJournal=async()=>(await db.query("SELECT source_reference,transaction_id,release_code,character_code,rarity_tier,card_serial_id FROM ajine_private.collection1_inventory_journal WHERE event_type='PRINT_CONFIRMED' AND account_code='INVENTORY_ASSET' AND left(source_reference,length($1::text))=$1",[prefix])).rows;
   const old=await readRegistry(), oldJournal=await readJournal();
   const replay=old.length!==0||oldJournal.length!==0;
+  // Disabled by default; historical committed allocations remain replayable.
+  if(!dryRun&&!replay&&env.AJINE_SECOND_CHANCE_ENABLED!=='true')throw Error('SECOND_CHANCE_DISABLED');
   if(dryRun&&replay)throw Error('SECOND_CHANCE_TEST_ROOM_ALREADY_EXISTS');
   if(replay&&(old.length!==count||oldJournal.length!==count*2))throw Error('SECOND_CHANCE_ORDER_RECONCILIATION_REQUIRED');
   const prior=new Map(oldJournal.map(r=>[r.source_reference,r]));

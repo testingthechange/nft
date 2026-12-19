@@ -70,6 +70,8 @@ export async function stageArenaMacroPurchaseOrder(db,{source,secret,apply=false
   const found=await read(db,'SELECT purchase_order_id,receipt FROM ajine_private.arena_macro_po_receipts WHERE album_id=$1 FOR UPDATE',[order.albumId]);
   if(found.length>1||found.some(r=>r.purchase_order_id!==order.purchaseOrderId))throw Error('ARENA_MACRO_PO_RECEIPT_CONFLICT');
   const previous=found[0]?.receipt,replay=!!previous;
+  // Hold legacy paid orders before printing if their promised paired allocations are disabled.
+  if(apply&&!replay&&plan.secondChanceCount>0&&env.AJINE_SECOND_CHANCE_ENABLED!=='true')throw Error('SECOND_CHANCE_DISABLED');
   if(replay&&!apply)throw Error('ARENA_MACRO_PO_ALREADY_STAGED');
   const before=await stock(db);
   if(!replay&&before<plan.macroQuantity)throw Error('ARENA_PO_INSUFFICIENT_MACRO');
@@ -86,7 +88,7 @@ export async function stageArenaMacroPurchaseOrder(db,{source,secret,apply=false
    if(receipt.recorded!==true||receipt.replayed!==replay||receipt.cardSerialId!==candidate.cardSerialId||(p&&receipt.transactionId!==p.transaction_id))throw Error('ARENA_PO_PRINT_UNCONFIRMED');
    originals.push(evidence({candidate,product,artwork,receipt,requestId}));
   }
-  const paired=plan.secondChanceCount?await confirmSecondChanceMacroOrderInTransaction(db,{roomId,count:plan.secondChanceCount,secret,dryRun:!apply}):{products:[],cardEvidence:[],replayed:replay};
+  const paired=plan.secondChanceCount?await confirmSecondChanceMacroOrderInTransaction(db,{roomId,count:plan.secondChanceCount,secret,dryRun:!apply,env}):{products:[],cardEvidence:[],replayed:replay};
   if(paired.replayed!==replay||paired.products.length!==plan.secondChanceCount||paired.cardEvidence.length!==2*plan.secondChanceCount)throw Error('ARENA_PO_SECOND_CHANCE_MISMATCH');
   const all=[...originals,...paired.cardEvidence];
   all.forEach(verifyCard);

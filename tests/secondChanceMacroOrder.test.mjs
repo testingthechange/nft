@@ -6,6 +6,7 @@ import {selectAvailableCollection1Candidate} from '../server/macro/collection1Av
 import {readSealedArenaPurchaseOrder,planSealedArenaPurchaseOrder} from '../server/readSealedArenaPurchaseOrder.mjs';
 import {stageArenaMacroPurchaseOrder} from '../server/stageArenaMacroPurchaseOrder.mjs';
 const secret='test-only-secret-'.repeat(3);
+const enabledEnv={AJINE_SECOND_CHANCE_ENABLED:'true'};
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const makeDb=({room,stockPerRelease=30}={})=>{
  const releases=Array.from({length:13},(_,i)=>{
@@ -84,7 +85,7 @@ test('Common only mode preserves normal selector default and eligible uniform bo
  assert.equal(normal.rarityTier,'Rare');assert.equal(common.rarityTier,'Common');
 });
 test('10 paired products post 20 distinct prints, 10 Common bases and 10 normal bonuses, then replay without stock change',async()=>{
- const db=makeDb(),request={roomId:'ROOM-1',count:10,secret};
+ const db=makeDb(),request={roomId:'ROOM-1',count:10,secret,env:enabledEnv};
  const a=await confirmSecondChanceMacroOrder(db,request);
  assert.equal(a.confirmedInventoryUnits,20);assert.equal(db.journal.length,20);
  assert.equal(db.registry.length,10);assert.equal(a.roomDispatched,false);assert.equal(a.minted,false);
@@ -98,11 +99,11 @@ test('10 paired products post 20 distinct prints, 10 Common bases and 10 normal 
 });
 test('bonus failure rolls back every base print and pair record',async()=>{
  const db=makeDb();db.failArtAt=11;
- await assert.rejects(confirmSecondChanceMacroOrder(db,{roomId:'ROOM-2',count:10,secret}),/ARTWORK_TEST_FAILURE/);
+ await assert.rejects(confirmSecondChanceMacroOrder(db,{roomId:'ROOM-2',count:10,secret,env:enabledEnv}),/ARTWORK_TEST_FAILURE/);
  assert.equal(db.journal.length,0);assert.equal(db.registry.length,0);
 });
 test('wrong registry pair cannot be replayed or redrawn',async()=>{
- const db=makeDb(),request={roomId:'ROOM-3',count:1,secret};
+ const db=makeDb(),request={roomId:'ROOM-3',count:1,secret,env:enabledEnv};
  await confirmSecondChanceMacroOrder(db,request);
  db.registry[0].reward_mystery_card_id='wrong';
  await assert.rejects(confirmSecondChanceMacroOrder(db,request),/READBACK_FAILED/);
@@ -127,7 +128,7 @@ function sealedRoom(capacity=500,paid=capacity,ceiling=capacity){
   paidSlots:Array.from({length:paid},(_,i)=>({slotNumber:i+1,orderId:'order-'+Math.floor(i/3)})),inventoryDispatchAuthorized:false};
  return {order:{...payload,purchaseOrderId:'arena-po-'+hash(JSON.stringify(payload))},priceCents:2500};
 }
-const stageOptions={secret,apply:true,env:{AJINE_ARENA_MACRO_PO_ENABLED:'true'}};
+const stageOptions={secret,apply:true,env:{AJINE_ARENA_MACRO_PO_ENABLED:'true',...enabledEnv}};
 test('only fixed sold-out sealed PO is eligible; expansion and partial sales stay held',()=>{
  assert.deepEqual(planSealedArenaPurchaseOrder(sealedRoom().order),{roomQuantity:500,originalCount:490,secondChanceCount:10,macroQuantity:510});
  assert.deepEqual(planSealedArenaPurchaseOrder(sealedRoom(50).order),{roomQuantity:50,originalCount:49,secondChanceCount:1,macroQuantity:51});
@@ -257,4 +258,24 @@ test('two scoped 25-seat paid orders authorize exactly 49 originals plus one pai
  const staged=await stageArenaMacroPurchaseOrder(makeDb({room:source,stockPerRelease:100}),{source,secret});
  assert.equal(staged.rolledBack,true);assert.equal(staged.journal.debits,51);assert.equal(staged.journal.credits,51);
  scope=null;await assert.rejects(readSealedArenaPurchaseOrder(db,'share_123'),/PAID_READBACK_MISMATCH/);
+});
+
+
+test('Second Chance defaults off: new live orders cannot consume inventory or create receipts',async()=>{
+ const db=makeDb(),request={roomId:'ROOM-OFF',count:1,secret,env:{}};
+ await assert.rejects(confirmSecondChanceMacroOrder(db,request),/SECOND_CHANCE_DISABLED/);
+ assert.equal(db.journal.length,0);assert.equal(db.registry.length,0);
+ const source=sealedRoom(50),staged=makeDb({room:source,stockPerRelease:100});
+ await assert.rejects(stageArenaMacroPurchaseOrder(staged,{source,secret,apply:true,env:{AJINE_ARENA_MACRO_PO_ENABLED:'true'}}),/SECOND_CHANCE_DISABLED/);
+ assert.equal(staged.journal.length,0);assert.equal(staged.registry.length,0);assert.equal(staged.receipts.length,0);
+});
+test('existing committed Second Chance orders and Arena receipts can replay with the flag off',async()=>{
+ const db=makeDb(),request={roomId:'ROOM-OLD',count:1,secret,env:enabledEnv};
+ const first=await confirmSecondChanceMacroOrder(db,request);
+ const replay=await confirmSecondChanceMacroOrder(db,{...request,env:{}});
+ assert.deepEqual(replay.products,first.products);assert.equal(replay.inventoryChanged,false);assert.equal(db.journal.length,2);
+ const source=sealedRoom(50),staged=makeDb({room:source,stockPerRelease:100});
+ await stageArenaMacroPurchaseOrder(staged,{source,...stageOptions});
+ const prior=await stageArenaMacroPurchaseOrder(staged,{source,secret,apply:true,env:{AJINE_ARENA_MACRO_PO_ENABLED:'true'}});
+ assert.equal(prior.replayed,true);assert.equal(prior.inventoryChanged,false);assert.equal(staged.journal.length,51);
 });
