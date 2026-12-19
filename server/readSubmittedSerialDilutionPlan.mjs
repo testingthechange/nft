@@ -1,4 +1,5 @@
 import {randomInt} from 'node:crypto';
+import {unavailableMacroPredicate} from './macro/arenaUnavailableSerials.mjs';
 import {buildSerialDilutionPlan} from './serialDilutionPlan.mjs';
 
 // Draw only from unprinted, not previously replaced Street Pharaohs Common roots.
@@ -51,8 +52,8 @@ export async function planSubmittedSerialDilutionInTransaction(db,{requestId,ran
   const {rows:ranges}=await db.query(`SELECT j.release_code,j.character_code,j.rarity_tier,j.serial_prefix,j.first_serial,j.last_serial,b.on_hand_units
     FROM ajine_private.collection1_inventory_journal j JOIN ajine_private.collection1_inventory_balances b USING(release_code,character_code,rarity_tier)
     WHERE j.event_type='OPENING_BALANCE' AND j.account_code='INVENTORY_ASSET' AND j.rarity_tier='Common' ORDER BY j.release_code`);
-  const {rows:printed}=await db.query(`SELECT release_code,card_serial_id FROM ajine_private.collection1_inventory_journal
-    WHERE event_type='PRINT_CONFIRMED' AND account_code='INVENTORY_ASSET' AND rarity_tier='Common'`);
+  const {rows:printed}=await db.query(`SELECT j.release_code,j.card_serial_id FROM ajine_private.collection1_inventory_journal j
+    WHERE ${unavailableMacroPredicate} AND j.rarity_tier='Common'`);
   for(const r of ranges)if(Number(r.last_serial.slice(-9))-Number(r.first_serial.slice(-9))+1-printed.filter(p=>p.release_code===r.release_code).length!==Number(r.on_hand_units))throw Error('DILUTION_COMMON_BALANCE_MISMATCH');
   const {rows:replaced}=await db.query('SELECT source_release AS release_code,source_serial AS card_serial_id FROM public."Dilution_Serial_Log"');
   const unique=new Map([...printed,...replaced].map(x=>[x.card_serial_id,x]));
