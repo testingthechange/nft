@@ -8,3 +8,12 @@ test('rare exact selection uses same supply and rejects issued, Common or duplic
 test('fail closed without complete approved map or reconciled occupancy',()=>{assert.throws(()=>planMicroCopySelection({...fixture,rarityInventory:{...fixture.rarityInventory,complete:false}}),/RARITY_MAP_REQUIRED/);assert.throws(()=>planMicroCopySelection({...fixture,occupiedCopies:[]}),/OCCUPIED_UNRECONCILED/);assert.throws(()=>planMicroCopySelection({...fixture,quantity:19949}),/ELIGIBLE_STOCK_INSUFFICIENT/);});
 import {planArenaRoomDraft} from '../server/arenaRoomDraft.mjs';
 test('room draft uses shared copy selection without authorizing reservation',()=>{const p=planArenaRoomDraft({room:{room_number:'BETA-001',album_edition:2,offer_quantity:200,distribution_type:'giveaway',drop_at:'2027-01-01T00:00:00Z',state:'draft'},edition:fixture.edition,micro:fixture.inventory,macro:{albumEdition:2,editionQuantity:20000,available:19949,globalAvailable:39000000,verified:true},microSelection:{rarityInventory:fixture.rarityInventory,occupiedCopies:fixture.occupiedCopies,selection:fixture.selection}});assert.equal(p.microSelection.copyNumbers.length,200);assert.equal(p.macroRequested,200);assert.equal(p.reservationAuthorized,false);});
+
+test('all sequential is distinct from common-only and includes available recognized copies',()=>{
+ const all=planMicroCopySelection({...fixture,quantity:80,selection:{mode:'all_sequential'}});
+ assert.equal(all.copyNumbers[0],52);
+ assert.ok(all.copyNumbers.includes(77)&&all.copyNumbers.includes(121));
+ assert.equal(all.copyNumbers.at(-1),131);
+ const common=planMicroCopySelection({...fixture,quantity:80});
+ assert.ok(!common.copyNumbers.includes(77)&&!common.copyNumbers.includes(121));
+});

@@ -48,7 +48,7 @@ test('missing or conflicting journal / ledger blocks the assembly',async()=>{
 test('tagged issue must be verified and never becomes a standalone Standard issue',async()=>{
  const f=fixture();
  await assert.rejects(postMicroStandard({...e,verified:false},{connect:f.connect}),/UNVERIFIED/);
- await assert.rejects(postMicroStandard({...e,copyNumber:'COPY-BETA-77'},{connect:f.connect}),/EVIDENCE_INVALID/);
+ await assert.rejects(postMicroStandard({...e,copyNumber:'COPY-BETA-77'},{connect:f.connect}),/ISSUANCE_REQUIRED/);
 });
 test('new admission uses exact commercial hold, not legacy room range; off switch blocks it',async()=>{
  let calls=0;
@@ -63,4 +63,15 @@ test('candidate sweep preserves existing modes and adds exact only with feature 
  const db={query:async(sql)=>{calls++;if(calls===3){assert.ok(sql.includes(arenaStandardExactEligibility));return {rows:[{id:'101',edition_v2:true}]};}return {rows:[{id:String(40+calls)}]};}};
  const r=await readStandardMintCandidates(db,'33',{env:{AJINE_ARENA_STANDARD_PERPETUAL_ENABLED:'true'}});
  assert.deepEqual(r.rows.map(x=>x.id),['41','42','101']);
+});
+
+test('recognized copy passes exact issued preprint and is labeled Rare without changing standalone Standard',async()=>{
+ const rare={...e,copyNumber:'COPY-BETA-77'};
+ const f=fixture({hold:{...hold,copy_number:77},events:events.map(x=>({...x,copy_number:77}))});
+ const s=await postMicroStandard(rare,{connect:f.connect});
+ assert.equal(s.copyNumber,77);
+ assert.equal(microAlbumBackRule(rare,s).rarity,'Rare');
+ const {arenaStandardHoldId,...standalone}=s;
+ assert.equal(microAlbumBackRule(rare,standalone).rarity,'Common');
+ assert.equal(f.queries.filter(q=>/INSERT|UPDATE|DELETE|FOR UPDATE/.test(q)).length,0);
 });

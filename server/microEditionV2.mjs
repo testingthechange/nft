@@ -20,7 +20,7 @@ export function publicMicroEdition(s){
 }
 export function microEditionLabel(n){return n===1?'Edition I':n===2?'Edition II':n===3?'Edition III':'Edition '+n;}
 export function microAlbumBackRule(e,s){
- return {album_id:e.albumId,enabled:true,rules_version:'micro-edition-v2:'+s.editionId,edition:microEditionLabel(s.editionNumber),rarity:'Common',background_color_name:'Edition color',background_color_hex:s.backsideColor,text_color_hex:'#222222',start_copy:s.firstCopy,end_copy:s.lastCopy,edition_quantity:s.quantity,design_template:'beta-back-v1'};
+ return {album_id:e.albumId,enabled:true,rules_version:'micro-edition-v2:'+s.editionId,edition:microEditionLabel(s.editionNumber),rarity:exactArena(s)&&s.editionNumber===1&&s.quantity===20000&&s.firstCopy===1&&s.lastCopy===20000&&recognizedEditionOneCopies().some(r=>r.copyNumber===s.copyNumber)?'Rare':'Common',background_color_name:'Edition color',background_color_hex:s.backsideColor,text_color_hex:'#222222',start_copy:s.firstCopy,end_copy:s.lastCopy,edition_quantity:s.quantity,design_template:'beta-back-v1'};
 }
 // Arena keeps its configured rarity; Edition declares only range, color and quantity.
 export function arenaMicroAlbumBackRule(e,s,rules){
@@ -47,8 +47,7 @@ async function verifyEdition(db,e,s){
 async function existingArenaStandard(db,e,s,edition){
  const holdId=s.arenaStandardHoldId;
  if(!verified(e)||e.arena||!holdIdPattern.test(holdId??'')||edition.release_type!=='arena'||
-  s.editionNumber!==1||s.quantity!==20000||s.firstCopy!==1||s.lastCopy!==20000||
-  recognizedEditionOneCopies().some(r=>r.copyNumber===s.copyNumber))throw Error('ARENA_STANDARD_EDITION_EVIDENCE_INVALID');
+  s.editionNumber!==1||s.quantity!==20000||s.firstCopy!==1||s.lastCopy!==20000)throw Error('ARENA_STANDARD_EDITION_EVIDENCE_INVALID');
  const {rows}=await db.query('SELECT * FROM ajine_private.arena_standard_checkout_holds WHERE id=$1',[holdId]);
  const h=rows[0];
  if(rows.length!==1||h.album_edition!==s.editionId||h.album_id!==e.albumId||h.manifest_id!==edition.manifest_id||

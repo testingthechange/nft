@@ -10,7 +10,7 @@ const accounts=['available','held','reserved','issued'];
 const ref=(holdId,action)=>'arena-standard:'+holdId+':'+action+':micro';
 export function planArenaStandardCopy({edition,inventory,copyLog}){
  if(edition.release_type!=='arena'||edition.status!=='published'||edition.edition_number!==1||edition.edition_quantity!==20000||edition.first_copy_number!==1||edition.last_copy_number!==20000)throw Error('ARENA_STANDARD_EDITION_NOT_SUPPORTED');
- return planMicroCopySelection({edition,inventory,occupiedCopies:foldMicroCopyLog(edition,copyLog),quantity:1,selection:{mode:'common_sequential'},rarityInventory:{albumEdition:edition.id,complete:true,verified:true,rareCopies:recognizedEditionOneCopies().map(r=>({copyNumber:r.copyNumber,rarity:'recognized_pattern'}))}}).copyNumbers[0];
+ return planMicroCopySelection({edition,inventory,occupiedCopies:foldMicroCopyLog(edition,copyLog),quantity:1,selection:{mode:'all_sequential'},rarityInventory:{albumEdition:edition.id,complete:true,verified:true,rareCopies:recognizedEditionOneCopies().map(r=>({copyNumber:r.copyNumber,rarity:'recognized_pattern'}))}}).copyNumbers[0];
 }
 export function planArenaStandardCheckoutEvent(hold,action,evidence={}){
  if(!hold||!uuid.test(hold.id??'')||!minor(hold.album_edition)||!minor(hold.copy_number)||!minor(hold.price_cents)||!text(hold.owner_ref))throw Error('ARENA_STANDARD_HOLD_INVALID');
