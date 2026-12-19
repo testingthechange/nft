@@ -50,6 +50,15 @@ export function foldMicroCopyLog(edition,copyLog){
    if(issuedEvents.has(row.event_type)&&state==='available'){
     state='issued';reservationRef=null;continue;
    }
+   const checkout=/^(arena-standard:[0-9a-f-]{36}):(hold|issue|release):micro$/i.exec(row.event_ref??'');
+   if(checkout){
+    const [,ref,action]=checkout;
+    if(action==='hold'&&row.event_type==='arena_standard_held'&&state==='available'){state='held';reservationRef=ref;}
+    else if(action==='issue'&&row.event_type==='arena_standard_issued'&&state==='held'&&reservationRef===ref){state='issued';reservationRef=null;}
+    else if(action==='release'&&row.event_type==='arena_standard_released'&&state==='held'&&reservationRef===ref){state='available';reservationRef=null;}
+    else throw Error('MICRO_RECONCILE_INVALID_CHECKOUT_TRANSITION');
+    continue;
+   }
    const match=/^(arena-room:[0-9a-f-]{36}:[0-9a-f-]{36}):(reserve|claim|release):micro$/i.exec(row.event_ref??'');
    if(!match)throw Error('MICRO_RECONCILE_UNSUPPORTED_LOG');
    const [,ref,action]=match;
@@ -71,14 +80,15 @@ export function reconcileMicroEdition({edition,inventory,copyLog,previewQuantity
  const rareSet=new Set(rareCopies.map(r=>r.copyNumber));
  const occupiedCopies=foldMicroCopyLog(edition,copyLog);
  const plan=planMicroCopySelection({edition,inventory,occupiedCopies,quantity:previewQuantity,selection,rarityInventory:{albumEdition:edition.id,complete:true,verified:true,rareCopies:rareCopies.map(r=>({copyNumber:r.copyNumber,rarity:'recognized_pattern'}))}});
- const issued=occupiedCopies.filter(r=>r.state==='issued'),reserved=occupiedCopies.filter(r=>r.state==='reserved');
+ const issued=occupiedCopies.filter(r=>r.state==='issued'),reserved=occupiedCopies.filter(r=>r.state==='reserved'),held=occupiedCopies.filter(r=>r.state==='held');
  const issuedRare=issued.filter(r=>rareSet.has(r.copyNumber)).map(r=>r.copyNumber).sort((a,b)=>a-b);
  const issuedRegular=issued.length-issuedRare.length;
  const reservedRecognized=reserved.filter(r=>rareSet.has(r.copyNumber)).length,reservedRegular=reserved.length-reservedRecognized;
- const recognizedAvailable=rareCopies.length-issuedRare.length-reservedRecognized;
- const regularAvailable=20000-rareCopies.length-issuedRegular-reservedRegular;
+ const heldRecognized=held.filter(r=>rareSet.has(r.copyNumber)).length,heldRegular=held.length-heldRecognized;
+ const recognizedAvailable=rareCopies.length-issuedRare.length-reservedRecognized-heldRecognized;
+ const regularAvailable=20000-rareCopies.length-issuedRegular-reservedRegular-heldRegular;
  if(recognizedAvailable+regularAvailable!==inventory.available_copies)throw Error('MICRO_RECONCILE_AVAILABLE_MISMATCH');
- return {albumEdition:edition.id,editionQuantity:20000,recognizedTotal:rareCopies.length,recognizedPercentage:rareCopies.length/20000*100,regularTotal:20000-rareCopies.length,issuedTotal:issued.length,issuedRecognized:issuedRare.length,issuedRecognizedNumbers:issuedRare,issuedRegular,reservedRecognized,reservedRegular,reservedTotal:reserved.length,recognizedAvailable,regularAvailable,availableTotal:inventory.available_copies,preview:plan,previewOnly:true,inventoryChanged:false,journalChanged:false,reservationAuthorized:false};
+ return {albumEdition:edition.id,editionQuantity:20000,recognizedTotal:rareCopies.length,recognizedPercentage:rareCopies.length/20000*100,regularTotal:20000-rareCopies.length,issuedTotal:issued.length,issuedRecognized:issuedRare.length,issuedRecognizedNumbers:issuedRare,issuedRegular,reservedRecognized,reservedRegular,reservedTotal:reserved.length,heldRecognized,heldRegular,heldTotal:held.length,recognizedAvailable,regularAvailable,availableTotal:inventory.available_copies,preview:plan,previewOnly:true,inventoryChanged:false,journalChanged:false,reservationAuthorized:false};
 }
 
 export const reconciliationSql=`
