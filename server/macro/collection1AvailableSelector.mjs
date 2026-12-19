@@ -1,11 +1,12 @@
 import {randomInt} from 'node:crypto';
+import {rareMacroTiers} from '../arenaRoomReservationPolicy.mjs';
 import {unavailableMacroPredicate} from './arenaUnavailableSerials.mjs';
 
 // Called inside the Macro print transaction, under its advisory lock.
 // Draw from the complete remaining inventory; never silently change odds
 // by excluding releases with missing artwork.
-export async function selectAvailableCollection1Candidate({db,random=randomInt,selection='normal'}={}){
- if(!['normal','common'].includes(selection))throw Error('MACRO_SELECTION_MODE_INVALID');
+export async function selectAvailableCollection1Candidate({db,random=randomInt,selection='normal',rarityTier}={}){
+ if(!['normal','common','rare_and_above','tier'].includes(selection)||(selection==='tier'?!rareMacroTiers.includes(rarityTier):rarityTier!==undefined))throw Error('MACRO_SELECTION_MODE_INVALID');
  const {rows}=await db.query(`SELECT j.release_code,j.character_code,j.rarity_tier,j.serial_prefix,
  j.first_serial,j.last_serial,b.on_hand_units
  FROM ajine_private.collection1_inventory_journal j
@@ -24,7 +25,7 @@ export async function selectAvailableCollection1Candidate({db,random=randomInt,s
  ranges.push({r,first,last,used,count});total+=count;
  }
  if(!Number.isSafeInteger(total)||total<1||total>40000000)throw Error('MACRO_CAPACITY_INVALID');
- const eligible=ranges.filter(({r})=>selection==='normal'||r.rarity_tier==='Common');
+ const eligible=ranges.filter(({r})=>selection==='normal'||(selection==='common'?r.rarity_tier==='Common':selection==='rare_and_above'?rareMacroTiers.includes(r.rarity_tier):r.rarity_tier===rarityTier));
  const eligibleTotal=eligible.reduce((sum,r)=>sum+r.count,0);
  if(!eligibleTotal)throw Error('MACRO_ELIGIBLE_STOCK_EXHAUSTED');
  let ticket=random(eligibleTotal);
