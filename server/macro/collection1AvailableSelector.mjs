@@ -1,4 +1,5 @@
 import {randomInt} from 'node:crypto';
+import {unavailableMacroPredicate} from './arenaUnavailableSerials.mjs';
 
 // Called inside the Macro print transaction, under its advisory lock.
 // Draw from the complete remaining inventory; never silently change odds
@@ -16,7 +17,7 @@ export async function selectAvailableCollection1Candidate({db,random=randomInt,s
  let total=0;
  for(const r of rows){
  const first=Number(r.first_serial.slice(-9)),last=Number(r.last_serial.slice(-9));
- const used=(await db.query("SELECT card_serial_id FROM ajine_private.collection1_inventory_journal WHERE release_code=$1 AND event_type='PRINT_CONFIRMED' AND account_code='INVENTORY_ASSET' ORDER BY card_serial_id",[r.release_code])).rows.map(x=>Number(x.card_serial_id.slice(-9)));
+ const used=(await db.query(`SELECT j.card_serial_id FROM ajine_private.collection1_inventory_journal j WHERE j.release_code=$1 AND ${unavailableMacroPredicate} ORDER BY j.card_serial_id`,[r.release_code])).rows.map(x=>Number(x.card_serial_id.slice(-9)));
  if(!Number.isSafeInteger(first)||!Number.isSafeInteger(last)||first<1||last<first||used.some((n,i)=>!Number.isSafeInteger(n)||n<first||n>last||(i>0&&n<=used[i-1])))throw Error('MACRO_SERIAL_RANGE_INVALID');
  const count=last-first+1-used.length;
  if(count!==Number(r.on_hand_units)||count<0)throw Error('MACRO_BALANCE_MISMATCH');
