@@ -23,6 +23,8 @@ export function planMicroCopySelection({edition,inventory,rarityInventory,occupi
  }else if(selection?.mode==='all_sequential'){
   // Arena Standard uses the same available stock, including recognized numbers.
   for(let n=first;n<=last&&picks.length<quantity;n++)if(!occupied.has(n))picks.push(n);
+ }else if(selection?.mode==='recognized_sequential'){
+  for(let n=first;n<=last&&picks.length<quantity;n++)if(rares.has(n)&&!occupied.has(n))picks.push(n);
  }else if(selection?.mode==='rare_exact'){
   if(!Array.isArray(selection.copyNumbers)||selection.copyNumbers.length!==quantity||new Set(selection.copyNumbers).size!==quantity||selection.copyNumbers.some(n=>!rares.has(n)||occupied.has(n)))throw Error('MICRO_SELECTION_RARE_UNAVAILABLE');
   picks.push(...selection.copyNumbers);
