@@ -1,3 +1,4 @@
+import {arenaStandardCheckoutRoute} from './arenaStandardCheckoutRoute.mjs';
 import {cerealMicroRoute} from './cerealMicroReport.mjs';
 import {cerealMacroRoute} from './cerealMacroReport.mjs';
 import {cerealStandardPingRoute} from './cerealStandardPingReport.mjs';
@@ -118,6 +119,7 @@ createServer(async (req, res) => {
   }
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
+    if(await arenaStandardCheckoutRoute(req,res,path,json,readJson))return;
     if(await cerealMicroRoute(req,res,path,json))return;
     if(await cerealMacroRoute(req,res,path,json))return;
     if(await cerealCollection1LedgerRoute(req,res,path,json))return;
