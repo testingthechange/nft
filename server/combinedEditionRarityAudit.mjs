@@ -1,11 +1,12 @@
 import {foldMicroCopyLog,recognizedEditionOneCopies,reconciliationSql} from './microEditionReconciliation.mjs';
 import {unavailableMacroPredicate} from './macro/arenaUnavailableSerials.mjs';
+import {tiers as approvedMacroTiers} from './macroEditionOne.mjs';
 const normalize=v=>typeof v==='string'?v.toLowerCase().trim().replace(/[-_]+/g,' ').replace(/\s+/g,' '):'';
-const allowed=new Set(['common','uncommon','rare','medium rare','ultra rare','legendary','grail','mega grail','ultimate','ultimate rare']);
+const allowed=new Set([...approvedMacroTiers.map(r=>normalize(r.rarity)),'ultimate rare']);
 const count=v=>{const n=Number(v);if(v===null||v===undefined||!Number.isSafeInteger(n)||n<0)throw Error('RARITY_COUNT_INVALID');return n;};
 const add=(m,k,n)=>m.set(k,(m.get(k)??0)+n);
 const sorted=m=>Object.fromEntries([...m].sort(([a],[b])=>a.localeCompare(b)));
-const tier=v=>{const t=normalize(v);if(!allowed.has(t))throw Error('RARITY_TIER_UNRECOGNIZED');return t;};
+const tier=v=>{const t=normalize(v);if(!allowed.has(t))throw Error('RARITY_TIER_UNRECOGNIZED: '+JSON.stringify(v));return t;};
 export function projectEditionRarityAudit({edition,inventory,copyLog,macroRoot,macroLedger,overlays=[],assignments=[],invalidOverlays=0}){
  if(edition.edition_number!==1||edition.edition_quantity!==20000||edition.first_copy_number!==1||edition.last_copy_number!==20000||inventory.edition_quantity!==20000||inventory.album_edition!==edition.id)throw Error('RARITY_EDITION_UNSUPPORTED');
  const occupied=foldMicroCopyLog(edition,copyLog),recognized=new Set(recognizedEditionOneCopies().map(x=>x.copyNumber));
