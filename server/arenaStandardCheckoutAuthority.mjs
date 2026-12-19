@@ -60,6 +60,8 @@ async function reserve(db,i,stamp){
  const prior=await read(db,'SELECT * FROM ajine_private.arena_standard_checkout_holds WHERE id=$1 FOR UPDATE',[i.holdId]);
  if(prior.length){if(prior.length!==1||!holdMatches(prior[0],i)||prior[0].status!=='held')throw Error('ARENA_STANDARD_HOLD_REPLAY_CONFLICT');return prior[0];}
  const n=planArenaStandardCopy({edition,inventory:b,copyLog});
+ const latest=copyLog.filter(r=>r.copy_number===n).reduce((m,r)=>Math.max(m,Date.parse(r.recorded_at)||0),0);
+ stamp=new Date(Math.max(stamp.getTime(),latest+1));
  const h=await one(db,`INSERT INTO ajine_private.arena_standard_checkout_holds(id,album_edition,album_id,manifest_id,copy_number,owner_ref,price_cents,status,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,'held',$8) RETURNING *`,[i.holdId,i.editionId,i.albumId,i.manifestId,n,i.ownerRef,i.priceCents,stamp]);
  await post(db,b,h,'hold',{},stamp);return h;
 }
@@ -112,4 +114,25 @@ export async function dryRunArenaStandardAuthority(db,{editionId=2,migrationSql}
   await db.query('ROLLBACK');
   return {editionId,held:2,issued:1,released:1,copyNumbers:[h1.copy_number,h2.copy_number],balanced:true,rolledBack:true,inventoryChanged:false,checkoutOpened:false};
  }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e;}
+}
+
+// Transactional service entry point. Only the private gateway can supply
+// independently retrieved Stripe/registration evidence. Never call from a browser.
+export async function runArenaStandardAuthority(db,{action,identity,sessionId,evidence}){
+ if(!['reserve','read','bind','issue','release'].includes(action)||!identity||!uuid.test(identity.holdId??'')||!minor(identity.editionId)||!minor(identity.priceCents)||!text(identity.ownerRef)||!text(identity.albumId)||!text(identity.manifestId))throw Error('ARENA_STANDARD_REQUEST_INVALID');
+ await db.query('BEGIN');
+ try{
+  if((await one(db,'SELECT current_database() AS name')).name!=='ajine_nft_postgres')throw Error('NFT_DB_MISMATCH');
+  await db.query("SET LOCAL lock_timeout = '5s'");
+  let h;
+  if(action==='reserve')h=await reserve(db,identity,new Date());
+  else if(action==='bind')h=await bind(db,identity,sessionId);
+  else if(action==='read'){
+   await lockEdition(db,identity);
+   h=await one(db,'SELECT * FROM ajine_private.arena_standard_checkout_holds WHERE id=$1 FOR UPDATE',[identity.holdId]);
+   if(!holdMatches(h,identity))throw Error('ARENA_STANDARD_HOLD_MISMATCH');
+  }else h=await settle(db,identity,action,evidence,new Date());
+  await db.query('COMMIT');
+  return {holdId:h.id,editionId:h.album_edition,copyNumber:h.copy_number,status:h.status,sessionId:h.stripe_session_id,registrationId:h.registration_id};
+ }catch(error){await db.query('ROLLBACK').catch(()=>{});throw error;}
 }
