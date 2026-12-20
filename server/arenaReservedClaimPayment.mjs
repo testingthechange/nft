@@ -43,7 +43,9 @@ export async function requestReservedArenaStripe(i,{env=process.env,fetcher=fetc
  if(!valid(i)||session&&!sessionId.test(session))throw Error('ARENA_CHECKOUT_TERMS_INVALID');
  const headers={Authorization:'Bearer '+env.STRIPE_TEST_SECRET_KEY};
  const url='https://api.stripe.com/v1/checkout/sessions'+(session?'/'+encodeURIComponent(session)+'?expand[]=payment_intent.latest_charge':'');
- const opts=session?{headers}:{method:'POST',headers:{...headers,'Content-Type':'application/x-www-form-urlencoded','Idempotency-Key':'ajine-arena-claim-'+i.reservationId},body:buildReservedArenaCheckout(i)};
+ // Endive changed the request body; do not reuse the legacy payload's key.
+ // Stable across every retry of this corrected payload; existing sessions are read, never recreated.
+ const opts=session?{headers}:{method:'POST',headers:{...headers,'Content-Type':'application/x-www-form-urlencoded','Idempotency-Key':'ajine-arena-claim-endive-v1-'+i.reservationId},body:buildReservedArenaCheckout(i)};
  const response=await fetcher(url,{...opts,signal:AbortSignal.timeout(10000),redirect:'error'});
  if(!response.ok){
   // Never expose the Stripe message, request body, credentials, or customer data.
