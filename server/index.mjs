@@ -1,3 +1,4 @@
+import {startReservedArenaDropWorker} from './arenaReservedDropWorker.mjs';
 import {arenaReservedEntryRoute} from './arenaReservedEntry.mjs';
 import {arenaRoomReservationActionRoute,startArenaRoomReservationWorker} from './arenaRoomReservationAction.mjs';
 import {arenaStandardCheckoutRoute} from './arenaStandardCheckoutRoute.mjs';
@@ -1233,6 +1234,7 @@ createServer(async (req, res) => {
 }).listen(PORT, '0.0.0.0', () => {
   console.log('AJINE NFT API listening on port ' + PORT);
   startArenaRoomReservationWorker();
+  startReservedArenaDropWorker();
   startArenaScheduledManufacturing();
 
 // Legacy scheduled quantity injection is retired. Serial dilution is independent and operator-submitted.
@@ -1264,5 +1266,6 @@ createServer(async (req, res) => {
       .catch(()=>console.error('AJINE_PRIVATE_REGISTRY_CONNECTION_FAIL'));
   }
 });
+
 
 
