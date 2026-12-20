@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS ajine_private.arena_reserved_room_terms (
  offer_quantity integer NOT NULL CHECK(offer_quantity>0),
  entry_capacity integer NOT NULL CHECK(entry_capacity>0),
  distribution_type text NOT NULL CHECK(distribution_type IN ('giveaway','purchase_offer')),
- price_cents integer NOT NULL CHECK((distribution_type='giveaway' AND price_cents=0) OR (distribution_type='purchase_offer' AND price_cents>0)),
+ price_cents integer NOT NULL CHECK((distribution_type='giveaway' AND price_cents=0) OR (distribution_type='purchase_offer' AND price_cents>=0)),
  drop_at timestamptz NOT NULL,
  claim_deadline timestamptz NOT NULL CHECK(claim_deadline>drop_at)
 );
@@ -58,3 +58,4 @@ END $$;
 DROP TRIGGER IF EXISTS arena_reserved_entry_guard ON ajine_private.arena_reserved_room_entries;
 CREATE TRIGGER arena_reserved_entry_guard BEFORE INSERT OR UPDATE OR DELETE ON ajine_private.arena_reserved_room_entries
  FOR EACH ROW EXECUTE FUNCTION ajine_private.guard_reserved_arena_entry();
+

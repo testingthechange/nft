@@ -9,15 +9,17 @@ const fail=(message,http=409)=>Object.assign(Error(message),{http});
 const rows=async(db,q,p=[]) => (await db.query(q,p)).rows;
 const one=async(db,q,p=[])=>{const r=await rows(db,q,p);if(r.length!==1)throw fail('ROOM_NOT_FOUND',404);return r[0];};
 const auth=(header,token)=>{const a=Buffer.from(header||''),b=Buffer.from('Bearer '+token);return typeof token==='string'&&token.length>=32&&a.length===b.length&&timingSafeEqual(a,b);};
-const projection=`SELECT r.id,r.room_number,r.state,r.reserved_pairs,r.reservation_request,t.offer_quantity,t.entry_capacity,t.distribution_type,t.price_cents,t.drop_at,t.claim_deadline,e.edition_number,e.edition_quantity,a.album_id,a.manifest_id,a.album_title,a.artist_name,a.source_artwork_url,
+const projection=`SELECT r.id,r.room_number,r.state,r.reserved_pairs,r.reservation_request,t.offer_quantity,t.entry_capacity,t.distribution_type,t.price_cents,r.price_cents AS room_price_cents,t.drop_at,t.claim_deadline,e.edition_number,e.edition_quantity,a.album_id,a.manifest_id,a.album_title,a.artist_name,a.source_artwork_url,
  (SELECT count(*)::int FROM ajine_private.arena_reserved_room_entries en WHERE en.room_id=r.id) AS entered,
  clock_timestamp() AS now
  FROM public."Arena_Rooms" r JOIN ajine_private.arena_reserved_room_terms t ON t.room_id=r.id JOIN public."Edition_Micro" e ON e.id=t.album_edition JOIN public."AJINE_Album_Campaigns" a ON a.id=e.album_campaign
  WHERE r.state IN ('reserved','entry_open','claim_open','closed') AND r.reservation_request->>'status'='succeeded'`;
+const readyPrice=r=>Number.isSafeInteger(r.price_cents)&&r.price_cents===r.room_price_cents&&(r.distribution_type==='giveaway'?r.price_cents===0:r.distribution_type==='purchase_offer'&&r.price_cents>0);
 export function publicRoom(r){
+ const priced=readyPrice(r);
  let artwork=null;try{const u=new URL(r.source_artwork_url);if(u.protocol==='https:'&&!u.username&&!u.password)artwork=u.href;}catch{}
- const status=r.state==='entry_open'&&new Date(r.drop_at)>new Date(r.now)?(r.entered<r.entry_capacity?'open':'full'):r.state==='reserved'&&new Date(r.drop_at)>new Date(r.now)?'upcoming':'closed';
- return {id:r.id,roomNumber:r.room_number,albumId:r.album_id,manifestId:r.manifest_id,title:r.album_title,artist:r.artist_name,artwork,editionNumber:r.edition_number,editionQuantity:r.edition_quantity,offerQuantity:r.offer_quantity,entryCapacity:r.entry_capacity,entered:r.entered,distributionType:r.distribution_type,priceCents:r.price_cents,dropAt:r.drop_at,claimDeadline:r.claim_deadline,status,offers:(r.reserved_pairs??[]).map(p=>({copyNumber:p.microCopyNumber,microRarity:p.microRarity,macroRarity:p.macroRarity,macroCharacter:p.macroCharacter})),entryPriceCents:0,purchaseAuthorized:false};
+ const status=priced&&r.state==='entry_open'&&new Date(r.drop_at)>new Date(r.now)?(r.entered<r.entry_capacity?'open':'full'):r.state==='reserved'&&new Date(r.drop_at)>new Date(r.now)?'upcoming':'closed';
+ return {id:r.id,roomNumber:r.room_number,albumId:r.album_id,manifestId:r.manifest_id,title:r.album_title,artist:r.artist_name,artwork,editionNumber:r.edition_number,editionQuantity:r.edition_quantity,offerQuantity:r.offer_quantity,entryCapacity:r.entry_capacity,entered:r.entered,distributionType:r.distribution_type,priceCents:priced?r.price_cents:null,pricePending:!priced,dropAt:r.drop_at,claimDeadline:r.claim_deadline,status,offers:(r.reserved_pairs??[]).map(p=>({copyNumber:p.microCopyNumber,microRarity:p.microRarity,macroRarity:p.macroRarity,macroCharacter:p.macroCharacter})),entryPriceCents:0,purchaseAuthorized:false};
 }
 async function tx(db,fn){
  await db.query('BEGIN');
@@ -30,6 +32,7 @@ export async function openReservedRoom(db,id){
   const r=await one(db,projection+' AND r.id=$1 FOR UPDATE OF r',[id]);
   if(new Date(r.drop_at)<=new Date(r.now))throw fail('DROP_TIME_PASSED');
   if(!['reserved','entry_open'].includes(r.state))throw fail('ROOM_NOT_RESERVED');
+  if(!readyPrice(r))throw fail('ROOM_PRICE_NOT_READY');
   const actual=await rows(db,'SELECT id,copy_number,root_serial,state FROM ajine_private.arena_paired_reservations WHERE room_id=$1 ORDER BY copy_number',[id]);
   if(actual.length!==r.offer_quantity||r.reserved_pairs?.length!==actual.length||!actual.every((p,i)=>p.state==='reserved'&&r.reserved_pairs[i].reservationId===p.id&&r.reserved_pairs[i].microCopyNumber===p.copy_number&&r.reserved_pairs[i].macroSerial===p.root_serial))throw fail('RESERVATION_MISMATCH');
   if(r.state==='reserved')await one(db,'UPDATE public."Arena_Rooms" SET state=\'entry_open\' WHERE id=$1 RETURNING id',[id]);

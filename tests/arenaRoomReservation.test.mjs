@@ -9,7 +9,7 @@ test('free giveaway cannot consume recognized Micro or rare Macro',()=>{
  assert.deepEqual(arenaRoomReservationPolicy(free).macroSelector,{selection:'common'});
  for(const p of [{microSelection:'recognized_sequential'},{macroSelection:'Rare'},{priceCents:1}])assert.throws(()=>arenaRoomReservationPolicy({...free,...p}),/COMMON_ONLY/);
 });
-test('collector offers have fixed positive price and at least one rare component',()=>{
+test('collector offers can reserve before pricing, but require at least one rare component',()=>{
  const paid={...free,distributionType:'purchase_offer',priceCents:3000};
  assert.throws(()=>arenaRoomReservationPolicy(paid),/RARITY_REQUIRED/);
  assert.equal(arenaRoomReservationPolicy({...paid,microSelection:'recognized_sequential'}).microSelection,'recognized_sequential');
@@ -17,7 +17,7 @@ test('collector offers have fixed positive price and at least one rare component
  assert.deepEqual(arenaRoomReservationPolicy({...paid,macroSelection:'rare_and_above'}).macroSelector,{selection:'rare_and_above'});
  assert.equal(macroMatchesRoomSelection('Uncommon','rare_and_above'),false);
  assert.equal(macroMatchesRoomSelection('Ultra Grail','rare_and_above'),true);
- assert.throws(()=>arenaRoomReservationPolicy({...paid,macroSelection:'Rare',priceCents:0}));
+ assert.equal(arenaRoomReservationPolicy({...paid,macroSelection:'Rare',priceCents:0}).macroSelector.rarityTier,'Rare');
 });
 test('recognized selection excludes issued/held/reserved from the common edition inventory',()=>{
  const edition={id:2,edition_quantity:20000,first_copy_number:1,last_copy_number:20000};
@@ -63,3 +63,4 @@ test('offer quantities sum exactly and separate Micro / Macro combinations are v
  assert.equal(verifyArenaOfferLineReceipt(lines,receipts.map((r,i)=>i===0?{...r,macroRarity:'Rare'}:r)),false);
  assert.equal(verifyArenaOfferLineReceipt(lines,receipts.map((r,i)=>i===1?{...r,macroSerial:receipts[0].macroSerial}:r)),false);
 });
+
