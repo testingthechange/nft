@@ -38,13 +38,14 @@ export async function createReservedClaimCheckout(db,input,{env=process.env,requ
  if(env.AJINE_RESERVED_ARENA_CHECKOUT_ENABLED!=='true')throw Error('ARENA_CHECKOUT_DISABLED');
  const h=await prepareReservedClaimCheckout(db,input),i=identity(h);
  const session=await request(i,{env,session:h.stripe_session_id??undefined});
- const verified=verifyReservedArenaStripe(session,i,{expectedSessionId:h.stripe_session_id??undefined});
+ const paid=session.status==='complete'&&session.payment_status==='paid';
+ const verified=verifyReservedArenaStripe(session,i,{paid,expectedSessionId:h.stripe_session_id??undefined});
  await tx(db,async()=>{
   const saved=await one(db,`UPDATE ajine_private.arena_reserved_claim_checkout SET stripe_session_id=$2
    WHERE reservation_id=$1 AND owner_ref=$3 AND issued_at IS NULL AND (stripe_session_id IS NULL OR stripe_session_id=$2) RETURNING stripe_session_id`,[i.reservationId,verified.sessionId,i.ownerRef]);
   if(saved.stripe_session_id!==verified.sessionId)throw Error('ARENA_CLAIM_BIND_CONFLICT');
  });
- return {reservationId:i.reservationId,copyNumber:i.copyNumber,priceCents:i.priceCents,...verified};
+ return {reservationId:i.reservationId,copyNumber:i.copyNumber,priceCents:i.priceCents,paid,sessionId:verified.sessionId,...(!paid?{url:verified.url}:{})};
 }
 export async function readVerifiedReservedClaimPayment(db,{reservationId,ownerRef},{env=process.env,request=requestReservedArenaStripe}={}){
  if(!uuid.test(reservationId??'')||!user.test(ownerRef??''))throw Error('ARENA_CLAIM_INVALID');
@@ -54,3 +55,4 @@ export async function readVerifiedReservedClaimPayment(db,{reservationId,ownerRe
  const i=identity(h);
  return verifyReservedArenaStripe(await request(i,{env,session:h.stripe_session_id}),i,{paid:true,expectedSessionId:h.stripe_session_id});
 }
+
