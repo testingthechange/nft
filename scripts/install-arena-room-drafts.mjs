@@ -1,6 +1,6 @@
 import {pathToFileURL} from 'node:url';
 const collection='Arena_Rooms',edition='Edition_Micro';
-const reservationFields=new Set(['entry_capacity','price_cents','claim_deadline','micro_selection','macro_selection','reserved_pairs']);
+const reservationFields=new Set(['entry_capacity','price_cents','claim_deadline','micro_selection','macro_selection','reserved_pairs','offer_lines','reservation_summary']);
 const mk=(field,type,meta={},schema={})=>({field,type,schema:{is_nullable:false,...schema},meta:{interface:'input',required:true,hidden:false,readonly:false,...meta}});
 const fields=[
  mk('room_number','string',{note:'Unique room identifier; independent of participant seats.'},{is_unique:true}),
