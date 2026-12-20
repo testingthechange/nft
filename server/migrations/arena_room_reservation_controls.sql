@@ -5,17 +5,19 @@ ALTER TABLE public."Arena_Rooms"
  ADD COLUMN IF NOT EXISTS claim_deadline timestamptz,
  ADD COLUMN IF NOT EXISTS micro_selection text NOT NULL DEFAULT 'common_sequential' CHECK(micro_selection IN ('common_sequential','recognized_sequential')),
  ADD COLUMN IF NOT EXISTS macro_selection text NOT NULL DEFAULT 'common' CHECK(macro_selection IN ('common','rare_and_above','Ultimate','Mega Grail','Ultra Grail','Grail','Legendary','Ultra Rare','Medium Rare','Rare')),
+ ADD COLUMN IF NOT EXISTS offer_lines jsonb CHECK(offer_lines IS NULL OR jsonb_typeof(offer_lines)='array'),
+ ADD COLUMN IF NOT EXISTS reservation_summary jsonb CHECK(reservation_summary IS NULL OR jsonb_typeof(reservation_summary)='object'),
  ADD COLUMN IF NOT EXISTS reserved_pairs jsonb CHECK(reserved_pairs IS NULL OR jsonb_typeof(reserved_pairs)='array');
 CREATE OR REPLACE FUNCTION ajine_private.guard_arena_room_reservation_terms() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
  IF TG_OP='INSERT' THEN
-  IF NEW.state IS DISTINCT FROM 'draft' OR NEW.reserved_pairs IS NOT NULL THEN RAISE EXCEPTION 'ARENA_ROOM_DRAFT_REQUIRED'; END IF;
+  IF NEW.state IS DISTINCT FROM 'draft' OR NEW.reserved_pairs IS NOT NULL OR NEW.reservation_summary IS NOT NULL THEN RAISE EXCEPTION 'ARENA_ROOM_DRAFT_REQUIRED'; END IF;
   RETURN NEW;
  END IF;
  IF OLD.state<>'draft' AND (to_jsonb(NEW)-'state') IS DISTINCT FROM (to_jsonb(OLD)-'state') THEN
   RAISE EXCEPTION 'ARENA_ROOM_TERMS_SEALED';
  END IF;
- IF OLD.state='draft' AND (NEW.state IS DISTINCT FROM OLD.state OR NEW.reserved_pairs IS DISTINCT FROM OLD.reserved_pairs)
+ IF OLD.state='draft' AND (NEW.state IS DISTINCT FROM OLD.state OR NEW.reserved_pairs IS DISTINCT FROM OLD.reserved_pairs OR NEW.reservation_summary IS DISTINCT FROM OLD.reservation_summary)
  AND (current_setting('ajine.arena_room_reservation',true) IS DISTINCT FROM 'yes' OR NEW.state<>'reserved' OR NEW.reserved_pairs IS NULL) THEN
   RAISE EXCEPTION 'ARENA_ROOM_RESERVATION_AUTHORITY_REQUIRED';
  END IF;
@@ -33,7 +35,9 @@ INSERT INTO public.directus_fields(collection,field,interface,readonly,hidden,re
  ('claim_deadline','datetime',false,9,'Deadline after the Drop.',NULL),
  ('micro_selection','select-dropdown',false,10,'Common only for giveaway; recognized numbers for collector offers.','{"choices":[{"text":"Common — next available","value":"common_sequential"},{"text":"Recognized rare — next available","value":"recognized_sequential"}]}'),
  ('macro_selection','select-dropdown',false,11,'Common only for giveaway. Collector offers can select rare tiers.','{"choices":[{"text":"Common","value":"common"},{"text":"Rare and above","value":"rare_and_above"},{"text":"Rare","value":"Rare"},{"text":"Medium Rare","value":"Medium Rare"},{"text":"Ultra Rare","value":"Ultra Rare"},{"text":"Legendary","value":"Legendary"},{"text":"Grail","value":"Grail"},{"text":"Ultra Grail","value":"Ultra Grail"},{"text":"Mega Grail","value":"Mega Grail"},{"text":"Ultimate","value":"Ultimate"}]}'),
- ('reserved_pairs','input-code',true,12,'Original exact reserved Micro/Macro pairs. Historical receipt; subsequent claims/releases are journaled separately.','{"language":"json"}')
+ ('offer_lines','input-code',false,12,'Optional quantity rows as JSON array. Keys: quantity, microSelection, macroSelection. Sum must equal Offer Quantity. Leave empty for single selection.','{"language":"json"}'),
+ ('reservation_summary','input-code',true,14,'Reservation totals and available inventory at the reservation timestamp (not live balances).','{"language":"json"}'),
+ ('reserved_pairs','input-code',true,13,'Original exact reserved Micro/Macro pairs. Historical receipt; subsequent claims/releases are journaled separately.','{"language":"json"}')
  ) AS v(field,interface,readonly,sort,note,options)
  WHERE NOT EXISTS(SELECT 1 FROM public.directus_fields f WHERE f.collection='Arena_Rooms' AND f.field=v.field);
 UPDATE public.directus_fields SET readonly=true,note='Draft → reserved (stock deducted) → entry open → Drop → claims. Managed by room authority.'
