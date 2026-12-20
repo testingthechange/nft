@@ -1,7 +1,9 @@
 import {randomUUID} from 'node:crypto';
+import {readReservedArenaIssued} from './reservedArenaIssuedEvidence.mjs';
 import {foldMicroCopyLog,recognizedEditionOneCopies} from './microEditionReconciliation.mjs';
 const holdIdPattern=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const exactArena=s=>Object.hasOwn(s??{},'arenaStandardHoldId');
+const reservedArena=s=>Object.hasOwn(s??{},'arenaReservedClaimId');
 const verified=e=>e?.verified===true&&e.source==='commercial-postgres-readback'&&e.registrationVerified===true&&e.paymentRecordMatched===true&&e.ownershipVerified===true;
 const ALBUM='ALBUM-BETA-share_475784';
 // Do not reinterpret legacy NFTs or use the global mystery edition.
@@ -20,7 +22,7 @@ export function publicMicroEdition(s){
 }
 export function microEditionLabel(n){return n===1?'Edition I':n===2?'Edition II':n===3?'Edition III':'Edition '+n;}
 export function microAlbumBackRule(e,s){
- return {album_id:e.albumId,enabled:true,rules_version:'micro-edition-v2:'+s.editionId,edition:microEditionLabel(s.editionNumber),rarity:exactArena(s)&&s.editionNumber===1&&s.quantity===20000&&s.firstCopy===1&&s.lastCopy===20000&&recognizedEditionOneCopies().some(r=>r.copyNumber===s.copyNumber)?'Rare':'Common',background_color_name:'Edition color',background_color_hex:s.backsideColor,text_color_hex:'#222222',start_copy:s.firstCopy,end_copy:s.lastCopy,edition_quantity:s.quantity,design_template:'beta-back-v1'};
+ return {album_id:e.albumId,enabled:true,rules_version:'micro-edition-v2:'+s.editionId,edition:microEditionLabel(s.editionNumber),rarity:reservedArena(s)?s.reservedRarity:exactArena(s)&&s.editionNumber===1&&s.quantity===20000&&s.firstCopy===1&&s.lastCopy===20000&&recognizedEditionOneCopies().some(r=>r.copyNumber===s.copyNumber)?'Rare':'Common',background_color_name:'Edition color',background_color_hex:s.backsideColor,text_color_hex:'#222222',start_copy:s.firstCopy,end_copy:s.lastCopy,edition_quantity:s.quantity,design_template:'beta-back-v1'};
 }
 // Arena keeps its configured rarity; Edition declares only range, color and quantity.
 export function arenaMicroAlbumBackRule(e,s,rules){
@@ -85,7 +87,7 @@ export async function postMicroStandard(e,{env=process.env,connect=()=>open(env)
  const s=requireMicroEdition(e);if(!s)return null;
  if(e.arena)throw Error('MICRO_ARENA_ROOM_POST_REQUIRED');
  if(!verified(e))throw Error('MICRO_REGISTRATION_UNVERIFIED');
- if(exactArena(s))return readPostedMicroEdition(e,{env,connect});
+ if(exactArena(s)||reservedArena(s))return readPostedMicroEdition(e,{env,connect});
  const db=await connect();
  try{
  await db.query('BEGIN');
@@ -115,8 +117,14 @@ export async function readPostedMicroEdition(e,{env=process.env,connect=()=>open
  await db.query('BEGIN READ ONLY');
  if((await db.query('SELECT current_database() AS name')).rows[0]?.name!=='ajine_nft_postgres')throw Error('DATABASE_IDENTITY_MISMATCH');
  const edition=await verifyEdition(db,e,s);
+ if(reservedArena(s)){
+  const proof=await readReservedArenaIssued(db,e);
+  if(!['Rare','Common'].includes(proof.microRarity))throw Error('RESERVED_MICRO_RARITY_INVALID');
+  return {...s,reservedRarity:proof.microRarity,reservedManifestId:proof.manifestId};
+ }
  if(!(exactArena(s)?await existingArenaStandard(db,e,s,edition):await existing(db,e,s)))throw Error('MICRO_LEDGER_POST_REQUIRED');
  return s;
  }finally{await db.end();}
 }
+
 
