@@ -5,10 +5,11 @@ const id='d8f4980f-b35d-45b3-8e0f-20a17ad03001',reservationId='53a2bd80-ed63-422
 const room={id,room_number:'TEST',state:'entry_open',entered:0,entry_capacity:2,offer_quantity:1,drop_at:'2030-01-01',now:'2029-01-01',reserved_pairs:[{reservationId,microCopyNumber:55,macroSerial:'secret-serial',microRarity:'Rare',macroRarity:'Common'}],price_cents:3000,room_price_cents:3000,distribution_type:'purchase_offer'};
 function fixture(overrides={},existing=[]){const commands=[];return {commands,async query(q,p){commands.push(q);
  if(q.includes('current_database'))return {rows:[{name:'ajine_nft_postgres'}]};
+ if(q.startsWith('SELECT id FROM public.'))return {rows:[{id}]};
  if(q.startsWith('SELECT r.id'))return {rows:[{...room,...overrides}]};
  if(q.startsWith('SELECT id,entered_at'))return {rows:existing};
  if(q.startsWith('SELECT id,copy_number'))return {rows:[{id:reservationId,copy_number:55,root_serial:'secret-serial',state:'reserved'}]};
- if(q.startsWith('INSERT INTO'))return {rows:[{id:'entry'}]};
+ if(q.startsWith('INSERT INTO'))return {rows:[{id:'entry',seat_number:p[3]}]};
  if(q.startsWith('UPDATE'))return {rows:[{id}]};
  return {rows:[]};}}}
 test('public offer contains no private serial, no payment',()=>{const p=publicRoom(room);assert.equal(p.status,'open');assert.equal(p.entryPriceCents,0);assert.equal(p.priceCents,3000);assert.equal(p.purchaseAuthorized,false);assert.equal(p.offers[0].copyNumber,55);assert.ok(!JSON.stringify(p).includes('secret-serial'));});
@@ -42,4 +43,35 @@ test('inbox uses verified identity and rejects unauthenticated access',async()=>
  assert.equal(status,401);
  await arenaReservedEntryRoute(req,{setHeader(){}},path,respond,()=>({}),{env,verify:async()=>({verified:true,userId:'user_winner'}),openDb:async()=>({async query(q,p){if(q.includes('current_database'))return {rows:[{name:'ajine_nft_postgres'}]};assert.deepEqual(p,['user_winner']);return {rows:[]};},async end(){closed=true;}})});
  assert.equal(status,200);assert.equal(payload.count,0);assert.equal(closed,true);
+});
+
+test('seat reservations persist exact requested numbers and expose only occupancy',async()=>{
+ const ready={seat_schema_ready:true,occupied_seats:[1],entered:1};
+ const db=fixture(ready);
+ const result=await enterReservedRoom(db,id,'user_new',{enter:true,seatNumber:2});
+ assert.equal(result.seatNumber,2);assert.deepEqual(result.room.occupiedSeats,[1,2]);assert.equal(result.room.status,'full');assert.equal(result.room.seatSelectionReady,true);
+ assert.ok(db.commands.findIndex(q=>q.includes('FOR UPDATE'))<db.commands.findIndex(q=>q.startsWith('SELECT r.id')));
+ assert.ok(db.commands.some(q=>q.includes('entered_at,seat_number')));
+ assert.ok(!JSON.stringify(result.room).includes('user_new'));
+ for(const [seat,message] of [[1,/SEAT_TAKEN/],[3,/INVALID_SEAT/],[0,/INVALID_SEAT/],[1.5,/INVALID_SEAT/]]) {
+  const d=fixture(ready);await assert.rejects(enterReservedRoom(d,id,'user_new',{enter:true,seatNumber:seat}),message);assert.ok(!d.commands.some(q=>q.startsWith('INSERT')));
+ }
+});
+test('closed rooms retain occupied seat numbers and entry replay preserves original seat',async()=>{
+ const ready={seat_schema_ready:true,occupied_seats:[1,2],entered:2,state:'closed'};
+ const r=await enterReservedRoom(fixture(ready,[{id:'existing',seat_number:1}]),id,'user_test',{enter:true,seatNumber:2});
+ assert.equal(r.seatNumber,1);assert.equal(r.replayed,true);assert.deepEqual(r.room.occupiedSeats,[1,2]);assert.equal(r.room.status,'closed');
+ await assert.rejects(enterReservedRoom(fixture(ready),id,'user_new',{enter:true,seatNumber:2}),/ENTRY_CLOSED/);
+});
+test('old schema remains readable but explicit seat selection fails closed',async()=>{
+ assert.equal(publicRoom(room).seatSelectionReady,false);
+ await assert.rejects(enterReservedRoom(fixture(),id,'user_test',{enter:true,seatNumber:1}),/SEATS_UNAVAILABLE/);
+ const r=await enterReservedRoom(fixture({seat_schema_ready:true,occupied_seats:[1],entered:1}),id,'user_test',{enter:true});
+ assert.equal(r.seatNumber,2);
+});
+test('seat selection wire route accepts chosen seat under verified identity',async()=>{
+ const path='/api/arena/reserved-rooms/entry',req={method:'POST',headers:{},url:path};let response;
+ const db=fixture({seat_schema_ready:true,occupied_seats:[],entered:0});db.end=async()=>{};
+ await arenaReservedEntryRoute(req,{setHeader(){}},path,(_,s,d)=>response={s,d},()=>({roomId:id,seatNumber:2}),{env:{AJINE_RESERVED_ARENA_ENTRY_ENABLED:'true',AJINE_CAMPAIGN_DATABASE_URL:'db'},verify:async()=>({verified:true,userId:'user_test'}),openDb:async()=>db});
+ assert.equal(response.s,200);assert.equal(response.d.seatNumber,2);
 });
