@@ -14,7 +14,7 @@ export function buildReservedArenaCheckout(i,{now=Math.floor(Date.now()/1000)}={
   'line_items[0][price_data][unit_amount]':String(i.priceCents),
   'line_items[0][price_data][product_data][name]':'Block Radius Arena — Copy #'+i.copyNumber+' (TEST)',
   expires_at:String(i.expiresAt),allow_promotion_codes:'false',
-  success_url:origin+'/arena?inbox=1&arena_checkout={CHECKOUT_SESSION_ID}',
+  success_url:origin+'/arena?inbox=1&arena_claim='+i.reservationId+'&arena_checkout={CHECKOUT_SESSION_ID}',
   cancel_url:origin+'/arena?inbox=1'});
  for(const [k,v] of Object.entries(metadata(i)))params.set('metadata['+k+']',v);
  return params;
@@ -48,3 +48,4 @@ export async function requestReservedArenaStripe(i,{env=process.env,fetcher=fetc
  if(!response.ok)throw Error('ARENA_CHECKOUT_STRIPE_UNAVAILABLE');
  return response.json();
 }
+

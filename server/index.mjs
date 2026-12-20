@@ -1,3 +1,4 @@
+import {arenaReservedClaimBridge} from './arenaReservedClaimBridge.mjs';
 import {startReservedArenaDropWorker} from './arenaReservedDropWorker.mjs';
 import {arenaReservedEntryRoute} from './arenaReservedEntry.mjs';
 import {arenaRoomReservationActionRoute,startArenaRoomReservationWorker} from './arenaRoomReservationAction.mjs';
@@ -122,6 +123,7 @@ createServer(async (req, res) => {
   }
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
+    if(await arenaReservedClaimBridge(req,res,path,json,readJson))return;
     if(await arenaReservedEntryRoute(req,res,path,json,readJson))return;
     if(await arenaRoomReservationActionRoute(req,res,path,json,readJson))return;
     if(await arenaStandardCheckoutRoute(req,res,path,json,readJson))return;
@@ -1266,6 +1268,7 @@ createServer(async (req, res) => {
       .catch(()=>console.error('AJINE_PRIVATE_REGISTRY_CONNECTION_FAIL'));
   }
 });
+
 
 
 
