@@ -11,6 +11,9 @@ test('checkout fixed price and exact reserved copy, card test only, no promo',()
  assert.equal(p.get('metadata[copy_number]'),'55');
  assert.equal(p.get('metadata[owner_ref]'),'user_test');
  assert.equal(p.get('allow_promotion_codes'),'false');
+ assert.equal(p.get('allowed_payment_method_types[0]'),'card');
+ assert.equal(p.has('payment_method_types[0]'),false);
+ assert.equal(p.has('payment_method_types'),false);
  assert.equal(p.get('line_items[0][quantity]'),'1');
  assert.throws(()=>buildReservedArenaCheckout(i,{now:199999}),/TERMS_INVALID/);
 });
