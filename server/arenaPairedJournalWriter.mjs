@@ -388,3 +388,94 @@ export async function dryRunArenaRoomReservation(db,{editionId=2,quantity=3,mixe
 }
 
 
+
+
+// Paid claim authority: exact original award, verified payment AND commercial
+// ownership record. The caller is a future private server bridge, never a browser.
+async function issueReservedPaidClaim(db,{payment,registration}){
+ const p=payment,g=registration;
+ if(p?.verified!==true||g?.registrationVerified!==true||g?.paymentRecordMatched!==true||g?.ownershipVerified!==true||
+ !isRoomId(p.reservationId)||!isRoomId(p.roomId)||!/^cs_test_[A-Za-z0-9_]+$/.test(p.sessionId??'')||
+ !/^pi_[A-Za-z0-9]+$/.test(p.paymentIntent??'')||!/^user_[A-Za-z0-9]+$/.test(p.ownerRef??'')||
+ !/^[1-9][0-9]*$/.test(String(g.registrationId??''))||g.albumId!==p.albumId||g.copyNumber!=='COPY-BETA-'+p.copyNumber||
+ g.registeredOwnerId!==p.ownerRef||g.pricePaidCents!==p.amountCents||g.orderNumber!==p.sessionId||g.purchaseTransactionId!==p.paymentIntent||
+ g.microEdition?.arenaReservedClaimId!==p.reservationId)throw Error('ARENA_CLAIM_OWNERSHIP_PROOF_REQUIRED');
+ await db.query("SELECT pg_advisory_xact_lock(hashtext('collection1-macro-print'))");
+ const r=await one(db,'SELECT * FROM public."Arena_Rooms" WHERE id=$1 FOR UPDATE',[p.roomId]);
+ const t=await one(db,'SELECT * FROM ajine_private.arena_reserved_room_terms WHERE room_id=$1 FOR UPDATE',[p.roomId]);
+ const h=await one(db,'SELECT * FROM ajine_private.arena_reserved_claim_checkout WHERE reservation_id=$1 FOR UPDATE',[p.reservationId]);
+ const root=await one(db,`SELECT p.*,n.owner_ref,n.id AS winner_id FROM ajine_private.arena_paired_reservations p
+ JOIN ajine_private.arena_reserved_drop_awards w ON (w.room_id,w.reservation_id)=(p.room_id,p.id)
+ JOIN ajine_private.arena_reserved_room_entries n ON (n.room_id,n.id)=(w.room_id,w.entry_id)
+ WHERE p.id=$1 AND p.room_id=$2 FOR UPDATE OF p`,[p.reservationId,p.roomId]);
+ const paid=new Date(p.paidAt),paidMs=paid.getTime(),deadline=new Date(t.claim_deadline).getTime();
+ const at=new Date((await one(db,'SELECT clock_timestamp() AS now')).now);
+ if(h.room_id!==p.roomId||h.owner_ref!==p.ownerRef||h.album_id!==p.albumId||h.copy_number!==p.copyNumber||
+ h.price_cents!==p.amountCents||h.stripe_session_id!==p.sessionId||root.owner_ref!==p.ownerRef||
+ root.copy_number!==p.copyNumber||root.album_edition!==t.album_edition||g.microEdition?.editionId!==t.album_edition||
+ t.distribution_type!=='purchase_offer'||r.distribution_type!==t.distribution_type||r.price_cents!==t.price_cents||
+ t.price_cents!==p.amountCents||t.price_cents<=0||r.reservation_request?.status!=='succeeded'||
+ !Number.isFinite(paidMs)||paidMs<new Date(t.drop_at).getTime()||paidMs>=deadline||paidMs>=h.expires_at*1000)
+ throw Error('ARENA_CLAIM_SEALED_TERMS_CONFLICT');
+ const registrationId=String(g.registrationId);
+ if(h.issued_at){
+  if(root.state!=='issued'||h.registration_id!==registrationId||h.payment_intent!==p.paymentIntent)throw Error('ARENA_CLAIM_REPLAY_CONFLICT');
+  return {reservationId:p.reservationId,copyNumber:p.copyNumber,registrationId,issued:true,replayed:true,mintAuthorized:false};
+ }
+ if(root.state!=='reserved'||r.state!=='claim_open')throw Error('ARENA_CLAIM_NOT_AVAILABLE');
+ const receipt=r.reserved_pairs?.find(x=>x.reservationId===root.id);
+ if(!receipt||!receiptMatches([receipt],[root]))throw Error('ARENA_CLAIM_RECEIPT_CONFLICT');
+ const before=(await readMicro(db,t.album_edition)).b;
+ await terminal(db,{id:r.id,albumEdition:t.album_edition,offerQuantity:t.offer_quantity,distributionType:t.distribution_type,priceCents:t.price_cents,claimDeadline:new Date(t.claim_deadline).toISOString(),state:r.state},
+ [{reservationId:root.id,roomId:r.id,albumEdition:t.album_edition,copyNumber:root.copy_number,macroSerial:root.root_serial,microState:'reserved',macroState:'reserved',winnerId:root.winner_id}],
+ 'claim',paid.toISOString(),{verified:true,kind:'payment_confirmed',roomId:r.id,reservationId:root.id,winnerId:root.winner_id,claimRef:p.sessionId,amountCents:p.amountCents});
+ const after=(await readMicro(db,t.album_edition)).b;
+ if(after.reserved_copies!==before.reserved_copies-1||after.issued_copies!==before.issued_copies+1||after.available_copies!==before.available_copies)throw Error('ARENA_CLAIM_MICRO_BALANCE');
+ await refreshArenaMacroReports(db);
+ await one(db,'UPDATE ajine_private.arena_reserved_claim_checkout SET payment_intent=$2,registration_id=$3,issued_at=$4 WHERE reservation_id=$1 AND issued_at IS NULL RETURNING reservation_id',[root.id,p.paymentIntent,registrationId,at]);
+ const remaining=await one(db,"SELECT count(*)::int AS n FROM ajine_private.arena_paired_reservations WHERE room_id=$1 AND state='reserved'",[r.id]);
+ if(remaining.n===0)await one(db,`UPDATE public."Arena_Rooms" SET state='closed' WHERE id=$1 AND state='claim_open' RETURNING id`,[r.id]);
+ return {reservationId:p.reservationId,copyNumber:p.copyNumber,registrationId,issued:true,replayed:false,mintAuthorized:false};
+}
+export async function runReservedPaidClaim(db,input){
+ return roomTransaction(db,()=>issueReservedPaidClaim(db,input));
+}
+
+// Synthetic paid winner only; all schema, room, stock and journal writes roll back.
+export async function dryRunReservedPaidClaim(db,{editionId=2,claimMigration,...migrations}={}){
+ if(!Number.isSafeInteger(editionId)||editionId<1||!claimMigration?.includes('arena_reserved_claim_checkout'))throw Error('ARENA_CLAIM_TEST_INVALID');
+ return roomTransaction(db,async()=>{
+  await ensureRoomSchema(db,migrations);await db.query(claimMigration);
+  const initial=(await readMicro(db,editionId)).b,macroInitial=await macroBalances(db);
+  const id=randomUUID(),now=Date.now(),drop=new Date(now+3600000),deadline=new Date(now+86400000);
+  await db.query(`INSERT INTO public."Arena_Rooms"(id,room_number,album_edition,offer_quantity,distribution_type,drop_at,state,entry_capacity,price_cents,claim_deadline,micro_selection,macro_selection)
+  VALUES($1,$2,$3,1,'purchase_offer',$4,'draft',2,3500,$5,'recognized_sequential','common')`,[id,'ROLLBACK-CLAIM-'+id,editionId,drop,deadline]);
+  const receipt=await reserveRoomDraft(db,id),pair=receipt.pairs[0];
+  await db.query("SELECT set_config('ajine.arena_room_request','yes',true)");
+  await db.query('UPDATE public."Arena_Rooms" SET reservation_request=$2::jsonb WHERE id=$1',[id,JSON.stringify({status:'succeeded'})]);
+  await db.query("SELECT set_config('ajine.arena_room_request','no',true)");
+  await db.query(`UPDATE public."Arena_Rooms" SET state='entry_open' WHERE id=$1`,[id]);
+  for(let i=0;i<2;i++)await db.query('INSERT INTO ajine_private.arena_reserved_room_entries(room_id,id,owner_ref,entered_at) VALUES($1,$2,$3,clock_timestamp())',[id,randomUUID(),'user_ClaimRollback'+i]);
+  const dropped=await dropReservedRoom(db,id,{asOf:drop.toISOString(),random:()=>0});
+  const winner=await one(db,'SELECT owner_ref FROM ajine_private.arena_reserved_room_entries WHERE room_id=$1 AND id=$2',[id,dropped.awards[0].entry_id]);
+  const a=await one(db,'SELECT a.album_id FROM public."Edition_Micro" e JOIN public."AJINE_Album_Campaigns" a ON a.id=e.album_campaign WHERE e.id=$1',[editionId]);
+  const session='cs_test_Rollback'+id.replaceAll('-',''),intent='pi_Rollback'+id.replaceAll('-','');
+  await db.query(`INSERT INTO ajine_private.arena_reserved_claim_checkout(reservation_id,room_id,owner_ref,album_id,copy_number,price_cents,expires_at,stripe_session_id)
+  VALUES($1,$2,$3,$4,$5,3500,$6,$7)`,[pair.reservationId,id,winner.owner_ref,a.album_id,pair.microCopyNumber,Math.floor(deadline.getTime()/1000),session]);
+  const payment={verified:true,reservationId:pair.reservationId,roomId:id,ownerRef:winner.owner_ref,albumId:a.album_id,copyNumber:pair.microCopyNumber,amountCents:3500,sessionId:session,paymentIntent:intent,paidAt:new Date(drop.getTime()+1000).toISOString()};
+  const registration={registrationVerified:true,paymentRecordMatched:true,ownershipVerified:true,registrationId:'999999999999999999',albumId:a.album_id,copyNumber:'COPY-BETA-'+pair.microCopyNumber,registeredOwnerId:winner.owner_ref,pricePaidCents:3500,orderNumber:session,purchaseTransactionId:intent,microEdition:{editionId,arenaReservedClaimId:pair.reservationId}};
+  let rejected=false;
+  try{await issueReservedPaidClaim(db,{payment,registration:{...registration,copyNumber:'COPY-BETA-1'}});}catch(e){rejected=e.message==='ARENA_CLAIM_OWNERSHIP_PROOF_REQUIRED';}
+  if(!rejected)throw Error('ARENA_CLAIM_PROOF_TEST_FAILED');
+  const issued=await issueReservedPaidClaim(db,{payment,registration}),replay=await issueReservedPaidClaim(db,{payment,registration});
+  const final=(await readMicro(db,editionId)).b,macroFinal=await macroBalances(db);
+  if(!issued.issued||issued.replayed||!replay.replayed||issued.copyNumber!==pair.microCopyNumber||
+   final.available_copies!==initial.available_copies-1||final.reserved_copies!==initial.reserved_copies||final.issued_copies!==initial.issued_copies+1||
+   macroFinal.available!==macroInitial.available-1||macroFinal.reserved!==macroInitial.reserved||macroFinal.issued!==macroInitial.issued+1)throw Error('ARENA_CLAIM_TEST_BALANCE');
+  return {editionId,priceCents:3500,offered:1,entrants:2,winners:1,issued:1,copyNumber:issued.copyNumber,proofGuardVerified:true,replayStable:true,microBalanced:true,macroBalanced:true,rolledBack:true,inventoryChanged:false,realStripePayment:false,mintAuthorized:false};
+ },{rollback:true});
+}
+export async function installReservedClaimCheckout(db,claimMigration){
+ if(!claimMigration?.includes('arena_reserved_claim_checkout'))throw Error('ARENA_CLAIM_MIGRATION_REQUIRED');
+ return roomTransaction(db,async()=>{await db.query(claimMigration);return {schemaInstalled:true,inventoryChanged:false,checkoutOpened:false};});
+}
