@@ -9,5 +9,7 @@ await db.connect();
 try{
  const pairedMigration=await readFile(new URL('../server/migrations/arena_paired_inventory_journal.sql',import.meta.url),'utf8');
  const dropMigration=await readFile(new URL('../server/migrations/arena_reserved_drop.sql',import.meta.url),'utf8');
- console.log(JSON.stringify(await dryRunReservedArenaDrop(db,{editionId:Number(process.argv[2]??2),pairedMigration,dropMigration})));
+ const controlsMigration=await readFile(new URL('../server/migrations/arena_room_reservation_controls.sql',import.meta.url),'utf8');
+ console.log(JSON.stringify(await dryRunReservedArenaDrop(db,{editionId:Number(process.argv[2]??2),pairedMigration,dropMigration,controlsMigration})));
 }finally{await db.end();}
+
