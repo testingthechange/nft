@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {arenaRoomReservationPolicy,macroMatchesRoomSelection} from '../server/arenaRoomReservationPolicy.mjs';
+import {arenaRoomReservationPolicy,macroMatchesRoomSelection,planArenaRoomOfferLines,verifyArenaOfferLineReceipt} from '../server/arenaRoomReservationPolicy.mjs';
 import {planMicroCopySelection} from '../server/microCopySelection.mjs';
 import {selectAvailableCollection1Candidate} from '../server/macro/collection1AvailableSelector.mjs';
 import {runArenaRoomReservation,dryRunArenaRoomReservation,installArenaRoomReservationControls} from '../server/arenaPairedJournalWriter.mjs';
@@ -44,4 +44,22 @@ test('all admin operations reject the wrong database before any mutation',async(
   const calls=[];const db={query:async sql=>{calls.push(sql);return {rows:[{name:'wrong'}]};}};
   await assert.rejects(run(db),/NFT_DB_MISMATCH/);assert.deepEqual(calls,['BEGIN','SELECT current_database() AS name','ROLLBACK']);
  }
+});
+
+test('offer quantities sum exactly and separate Micro / Macro combinations are validated',()=>{
+ const base={distributionType:'purchase_offer',priceCents:3000,offerQuantity:6,offerLines:[
+ {quantity:2,microSelection:'recognized_sequential',macroSelection:'common'},
+ {quantity:3,microSelection:'common_sequential',macroSelection:'rare_and_above'},
+ {quantity:1,microSelection:'recognized_sequential',macroSelection:'Rare'}]};
+ const lines=planArenaRoomOfferLines(base);
+ assert.deepEqual(lines.map(l=>l.line),[1,3,2]);
+ assert.throws(()=>planArenaRoomOfferLines({...base,offerQuantity:5}),/QUANTITY_MISMATCH/);
+ assert.throws(()=>planArenaRoomOfferLines({...base,distributionType:'giveaway',priceCents:0}),/COMMON_ONLY/);
+ assert.throws(()=>planArenaRoomOfferLines({...base,offerLines:[{quantity:6,microSelection:'common_sequential',macroSelection:'common'}]}),/RARITY_REQUIRED/);
+ assert.equal(planArenaRoomOfferLines({...free,offerQuantity:2400})[0].quantity,2400);
+ const receipts=lines.flatMap(l=>Array.from({length:l.quantity},(_,i)=>({offerLine:l.line,microCopyNumber:l.line*10+i,macroSerial:l.line+':'+i,microRarity:l.microSelection==='common_sequential'?'Common':'Rare',macroRarity:l.macroSelection==='common'?'Common':'Rare'})));
+ assert.equal(verifyArenaOfferLineReceipt(lines,receipts),true);
+ assert.equal(verifyArenaOfferLineReceipt(lines,receipts.slice(1)),false);
+ assert.equal(verifyArenaOfferLineReceipt(lines,receipts.map((r,i)=>i===0?{...r,macroRarity:'Rare'}:r)),false);
+ assert.equal(verifyArenaOfferLineReceipt(lines,receipts.map((r,i)=>i===1?{...r,macroSerial:receipts[0].macroSerial}:r)),false);
 });
