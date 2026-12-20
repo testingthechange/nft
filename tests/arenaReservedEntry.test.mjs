@@ -19,3 +19,27 @@ test('opening only reserved exact pair, no inventory writes',async()=>{const db=
 test('disabled and unauthorized routes never open database',async()=>{for(const env of [{},{AJINE_RESERVED_ARENA_ENTRY_ENABLED:'true',AJINE_CAMPAIGN_DATABASE_URL:'db'}]){let status;const req={method:'POST',headers:{origin:'https://thirdparty-tz9x.onrender.com'},url:'/api/arena/reserved-rooms/entry'};await arenaReservedEntryRoute(req,{setHeader(){}},req.url,(_,s)=>{status=s},()=>({roomId:id}),{env,verify:async()=>{throw Error('bad')},openDb:async()=>assert.fail('untrusted db')});assert.equal(status,env.AJINE_CAMPAIGN_DATABASE_URL?401:503);}});
 
 test('unpriced collector room cannot open or admit entries',async()=>{const db=fixture({state:'reserved',price_cents:0,room_price_cents:0});assert.equal(publicRoom({...room,price_cents:0,room_price_cents:0}).priceCents,null);await assert.rejects(openReservedRoom(db,id),/ROOM_PRICE_NOT_READY/);await assert.rejects(enterReservedRoom(fixture({price_cents:0,room_price_cents:0}),id,'user_test',{enter:true}),/ENTRY_CLOSED/);});
+
+
+test('winner inbox is private, read-only, and counts pending offers not entries',async()=>{
+ const {readReservedArenaInbox}=await import('../server/arenaReservedEntry.mjs');
+ const queries=[];
+ const db={async query(q,p){queries.push([q,p]);return {rows:q.includes('current_database')?[{name:'ajine_nft_postgres'}]:[{roomId:id,copyNumber:55,priceCents:3000}]};}};
+ const result=await readReservedArenaInbox(db,'user_winner');
+ assert.equal(result.count,1);assert.equal(result.claimAuthorized,false);
+ assert.deepEqual(queries[1][1],['user_winner']);
+ for(const x of ["n.owner_ref=$1","r.state='claim_open'","p.state='reserved'","t.claim_deadline>statement_timestamp()","arena_reserved_drop_awards"])assert.ok(queries[1][0].includes(x));
+ assert.ok(queries.every(([q])=>q.startsWith('SELECT')));
+ await assert.rejects(readReservedArenaInbox(db,'other'),/INVALID_ENTRY/);
+});
+test('inbox uses verified identity and rejects unauthenticated access',async()=>{
+ const path='/api/arena/reserved-rooms/inbox';
+ const env={AJINE_RESERVED_ARENA_ENTRY_ENABLED:'true',AJINE_CAMPAIGN_DATABASE_URL:'db'};
+ let status,payload,closed=false;
+ const req={method:'GET',headers:{},url:path+'?owner=user_other'};
+ const respond=(_,s,d)=>{status=s;payload=d;};
+ await arenaReservedEntryRoute(req,{setHeader(){}},path,respond,()=>({}),{env,verify:async()=>({verified:false}),openDb:async()=>assert.fail('unauthenticated')});
+ assert.equal(status,401);
+ await arenaReservedEntryRoute(req,{setHeader(){}},path,respond,()=>({}),{env,verify:async()=>({verified:true,userId:'user_winner'}),openDb:async()=>({async query(q,p){if(q.includes('current_database'))return {rows:[{name:'ajine_nft_postgres'}]};assert.deepEqual(p,['user_winner']);return {rows:[]};},async end(){closed=true;}})});
+ assert.equal(status,200);assert.equal(payload.count,0);assert.equal(closed,true);
+});
