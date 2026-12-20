@@ -7,12 +7,31 @@ ALTER TABLE public."Arena_Rooms"
  ADD COLUMN IF NOT EXISTS macro_selection text NOT NULL DEFAULT 'common' CHECK(macro_selection IN ('common','rare_and_above','Ultimate','Mega Grail','Ultra Grail','Grail','Legendary','Ultra Rare','Medium Rare','Rare')),
  ADD COLUMN IF NOT EXISTS offer_lines jsonb CHECK(offer_lines IS NULL OR jsonb_typeof(offer_lines)='array'),
  ADD COLUMN IF NOT EXISTS reservation_summary jsonb CHECK(reservation_summary IS NULL OR jsonb_typeof(reservation_summary)='object'),
+ ADD COLUMN IF NOT EXISTS reservation_request jsonb CHECK(reservation_request IS NULL OR jsonb_typeof(reservation_request)='object'),
  ADD COLUMN IF NOT EXISTS reserved_pairs jsonb CHECK(reserved_pairs IS NULL OR jsonb_typeof(reserved_pairs)='array');
 CREATE OR REPLACE FUNCTION ajine_private.guard_arena_room_reservation_terms() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
  IF TG_OP='INSERT' THEN
-  IF NEW.state IS DISTINCT FROM 'draft' OR NEW.reserved_pairs IS NOT NULL OR NEW.reservation_summary IS NOT NULL THEN RAISE EXCEPTION 'ARENA_ROOM_DRAFT_REQUIRED'; END IF;
+  IF NEW.state IS DISTINCT FROM 'draft' OR NEW.reserved_pairs IS NOT NULL OR NEW.reservation_summary IS NOT NULL OR NEW.reservation_request IS NOT NULL THEN RAISE EXCEPTION 'ARENA_ROOM_DRAFT_REQUIRED'; END IF;
   RETURN NEW;
+ END IF;
+ -- Queue updates may change ONLY the request status, never the room terms.
+ IF NEW.reservation_request IS DISTINCT FROM OLD.reservation_request THEN
+  IF current_setting('ajine.arena_room_request',true) IS DISTINCT FROM 'yes'
+   OR (to_jsonb(NEW)-'reservation_request') IS DISTINCT FROM (to_jsonb(OLD)-'reservation_request') THEN
+   RAISE EXCEPTION 'ARENA_ROOM_REQUEST_AUTHORITY_REQUIRED';
+  END IF;
+  RETURN NEW;
+ END IF;
+ IF OLD.state='draft' AND OLD.reservation_request->>'status' IN ('pending','running')
+  AND to_jsonb(NEW) IS DISTINCT FROM to_jsonb(OLD)
+  AND (current_setting('ajine.arena_room_reservation',true) IS DISTINCT FROM 'yes'
+   OR NEW.state<>'reserved' OR NEW.reserved_pairs IS NULL
+   OR (to_jsonb(NEW)-'state'-'reserved_pairs'-'reservation_summary') IS DISTINCT FROM (to_jsonb(OLD)-'state'-'reserved_pairs'-'reservation_summary')) THEN
+  RAISE EXCEPTION 'ARENA_ROOM_REQUEST_TERMS_LOCKED';
+ END IF;
+ IF OLD.state<>'draft' AND OLD.reservation_request->>'status' IN ('pending','running') AND NEW.state IS DISTINCT FROM OLD.state THEN
+  RAISE EXCEPTION 'ARENA_ROOM_REQUEST_TERMS_LOCKED';
  END IF;
  IF OLD.state<>'draft' AND (to_jsonb(NEW)-'state') IS DISTINCT FROM (to_jsonb(OLD)-'state') THEN
   RAISE EXCEPTION 'ARENA_ROOM_TERMS_SEALED';
@@ -37,8 +56,11 @@ INSERT INTO public.directus_fields(collection,field,interface,readonly,hidden,re
  ('macro_selection','select-dropdown',false,11,'Common only for giveaway. Collector offers can select rare tiers.','{"choices":[{"text":"Common","value":"common"},{"text":"Rare and above","value":"rare_and_above"},{"text":"Rare","value":"Rare"},{"text":"Medium Rare","value":"Medium Rare"},{"text":"Ultra Rare","value":"Ultra Rare"},{"text":"Legendary","value":"Legendary"},{"text":"Grail","value":"Grail"},{"text":"Ultra Grail","value":"Ultra Grail"},{"text":"Mega Grail","value":"Mega Grail"},{"text":"Ultimate","value":"Ultimate"}]}'),
  ('offer_lines','input-code',false,12,'Optional quantity rows as JSON array. Keys: quantity, microSelection, macroSelection. Sum must equal Offer Quantity. Leave empty for single selection.','{"language":"json"}'),
  ('reservation_summary','input-code',true,14,'Reservation totals and available inventory at the reservation timestamp (not live balances).','{"language":"json"}'),
+ ('reservation_request','input-code',true,15,'Reservation action status: pending, running, succeeded or failed. Refresh the saved room to see the result.','{"language":"json"}'),
  ('reserved_pairs','input-code',true,13,'Original exact reserved Micro/Macro pairs. Historical receipt; subsequent claims/releases are journaled separately.','{"language":"json"}')
  ) AS v(field,interface,readonly,sort,note,options)
  WHERE NOT EXISTS(SELECT 1 FROM public.directus_fields f WHERE f.collection='Arena_Rooms' AND f.field=v.field);
 UPDATE public.directus_fields SET readonly=true,note='Draft → reserved (stock deducted) → entry open → Drop → claims. Managed by room authority.'
  WHERE collection='Arena_Rooms' AND field='state';
+
+CREATE INDEX IF NOT EXISTS arena_rooms_pending_reservation_idx ON public."Arena_Rooms" ((reservation_request->>'status')) WHERE reservation_request->>'status' IN ('pending','running');
