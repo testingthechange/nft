@@ -42,3 +42,18 @@ test('Stripe rejection exposes only safe status and recognized parameter',async(
  await assert.rejects(requestReservedArenaStripe(input,{env,fetcher:async()=>({ok:false,status:400,json:async()=>({error:{param:'expires_at',message:'private test secret'}})})}),/ARENA_CHECKOUT_STRIPE_HTTP_400_EXPIRES_AT/);
  await assert.rejects(requestReservedArenaStripe(input,{env,fetcher:async()=>({ok:false,status:401,json:async()=>({error:{code:'private data',message:'private test secret'}})})}),/ARENA_CHECKOUT_STRIPE_HTTP_401$/);
 });
+
+test('Endive uses a distinct stable key; bound sessions are retrieved without a new key',async()=>{
+ const input={...i,expiresAt:Math.floor(Date.now()/1000)+3600};
+ const env={AJINE_RESERVED_ARENA_CHECKOUT_ENABLED:'true',STRIPE_TEST_SECRET_KEY:'sk_test_fake'};
+ const calls=[];
+ const fetcher=async(url,options)=>{calls.push({url,options});return {ok:true,json:async()=>({})};};
+ await requestReservedArenaStripe(input,{env,fetcher});
+ await requestReservedArenaStripe(input,{env,fetcher});
+ await requestReservedArenaStripe(input,{env,fetcher,session:'cs_test_Bound'});
+ const key=calls[0].options.headers['Idempotency-Key'];
+ assert.equal(key,'ajine-arena-claim-endive-v1-'+i.reservationId);
+ assert.equal(calls[1].options.headers['Idempotency-Key'],key);
+ assert.equal(calls[2].options.headers['Idempotency-Key'],undefined);
+ assert.match(calls[2].url,/cs_test_Bound/);
+});
