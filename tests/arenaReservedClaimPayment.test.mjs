@@ -32,3 +32,10 @@ test('prepare checks verified winner, locks pair, persists intent before checkou
  assert.equal(result.price_cents,3500);assert.equal(result.copy_number,55);assert.equal(commands.at(-1),'COMMIT');
  await assert.rejects(createReservedClaimCheckout(db,i,{env:{},request:()=>assert.fail('network')}),/DISABLED/);
 });
+
+test('Stripe rejection exposes only safe status and recognized parameter',async()=>{
+ const input={...i,expiresAt:Math.floor(Date.now()/1000)+3600};
+ const env={AJINE_RESERVED_ARENA_CHECKOUT_ENABLED:'true',STRIPE_TEST_SECRET_KEY:'sk_test_fake'};
+ await assert.rejects(requestReservedArenaStripe(input,{env,fetcher:async()=>({ok:false,status:400,json:async()=>({error:{param:'expires_at',message:'private test secret'}})})}),/ARENA_CHECKOUT_STRIPE_HTTP_400_EXPIRES_AT/);
+ await assert.rejects(requestReservedArenaStripe(input,{env,fetcher:async()=>({ok:false,status:401,json:async()=>({error:{code:'private data',message:'private test secret'}})})}),/ARENA_CHECKOUT_STRIPE_HTTP_401$/);
+});

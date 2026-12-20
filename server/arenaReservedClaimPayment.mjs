@@ -45,7 +45,16 @@ export async function requestReservedArenaStripe(i,{env=process.env,fetcher=fetc
  const url='https://api.stripe.com/v1/checkout/sessions'+(session?'/'+encodeURIComponent(session)+'?expand[]=payment_intent.latest_charge':'');
  const opts=session?{headers}:{method:'POST',headers:{...headers,'Content-Type':'application/x-www-form-urlencoded','Idempotency-Key':'ajine-arena-claim-'+i.reservationId},body:buildReservedArenaCheckout(i)};
  const response=await fetcher(url,{...opts,signal:AbortSignal.timeout(10000),redirect:'error'});
- if(!response.ok)throw Error('ARENA_CHECKOUT_STRIPE_UNAVAILABLE');
+ if(!response.ok){
+  // Never expose the Stripe message, request body, credentials, or customer data.
+  const payload=await response.json().catch(()=>null),e=payload?.error;
+  const codes=new Set(['api_key_expired','parameter_unknown','parameter_invalid_integer','parameter_invalid_string','parameter_missing','resource_missing','idempotency_key_in_use','account_invalid','rate_limit','invalid_request_error']);
+  const params=new Map([['expires_at','EXPIRES_AT'],['success_url','SUCCESS_URL'],['cancel_url','CANCEL_URL'],['payment_method_types','PAYMENT_METHOD_TYPES'],['payment_method_types[0]','PAYMENT_METHOD_TYPES'],['allow_promotion_codes','ALLOW_PROMOTION_CODES'],['line_items','LINE_ITEMS'],['mode','MODE']]);
+  const status=Number.isInteger(response.status)&&response.status>=400&&response.status<600?response.status:502;
+  const suffix=params.get(e?.param)??(codes.has(e?.code)?e.code.toUpperCase():null);
+  const error='ARENA_CHECKOUT_STRIPE_HTTP_'+status+(suffix?'_'+suffix:'');
+  console.warn('ARENA_SANDBOX_STRIPE_REJECTED',error);
+  throw Error(error);
+ }
  return response.json();
 }
-
