@@ -9,6 +9,12 @@ ALTER TABLE public."Arena_Rooms"
  ADD COLUMN IF NOT EXISTS reservation_summary jsonb CHECK(reservation_summary IS NULL OR jsonb_typeof(reservation_summary)='object'),
  ADD COLUMN IF NOT EXISTS reservation_request jsonb CHECK(reservation_request IS NULL OR jsonb_typeof(reservation_request)='object'),
  ADD COLUMN IF NOT EXISTS reserved_pairs jsonb CHECK(reserved_pairs IS NULL OR jsonb_typeof(reserved_pairs)='array');
+-- A zero purchase-offer price is an unpriced reservation, never free entry fulfillment.
+ALTER TABLE ajine_private.arena_reserved_room_terms
+ DROP CONSTRAINT IF EXISTS arena_reserved_room_terms_check,
+ ADD CONSTRAINT arena_reserved_room_terms_check CHECK(
+  (distribution_type='giveaway' AND price_cents=0) OR
+  (distribution_type='purchase_offer' AND price_cents>=0));
 CREATE OR REPLACE FUNCTION ajine_private.guard_arena_room_reservation_terms() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
  IF TG_OP='INSERT' THEN
@@ -33,6 +39,28 @@ BEGIN
  IF OLD.state<>'draft' AND OLD.reservation_request->>'status' IN ('pending','running') AND NEW.state IS DISTINCT FROM OLD.state THEN
   RAISE EXCEPTION 'ARENA_ROOM_REQUEST_TERMS_LOCKED';
  END IF;
+ -- Only the asking price may change while a successful reservation is closed.
+ -- Keep the sealed execution terms synchronized in this same transaction.
+ IF OLD.state='reserved' AND NEW.state='reserved'
+  AND NEW.price_cents IS DISTINCT FROM OLD.price_cents
+  AND (to_jsonb(NEW)-'price_cents') IS NOT DISTINCT FROM (to_jsonb(OLD)-'price_cents') THEN
+  IF OLD.reservation_request->>'status' IS DISTINCT FROM 'succeeded'
+    OR (NEW.distribution_type='giveaway' AND NEW.price_cents<>0)
+    OR (NEW.distribution_type='purchase_offer' AND NEW.price_cents<=0) THEN
+   RAISE EXCEPTION 'ARENA_RESERVED_PRICE_INVALID';
+  END IF;
+  UPDATE ajine_private.arena_reserved_room_terms
+    SET price_cents=NEW.price_cents WHERE room_id=OLD.id AND price_cents=OLD.price_cents;
+  IF NOT FOUND THEN RAISE EXCEPTION 'ARENA_RESERVED_PRICE_TERMS_CONFLICT'; END IF;
+  RETURN NEW;
+ END IF;
+ IF NEW.state='entry_open' AND OLD.state IS DISTINCT FROM NEW.state THEN
+  IF OLD.state<>'reserved' OR NOT EXISTS (SELECT 1 FROM ajine_private.arena_reserved_room_terms t WHERE t.room_id=OLD.id
+    AND t.price_cents=NEW.price_cents AND ((t.distribution_type='giveaway' AND t.price_cents=0)
+     OR (t.distribution_type='purchase_offer' AND t.price_cents>0))) THEN
+   RAISE EXCEPTION 'ARENA_ROOM_PRICE_NOT_READY';
+  END IF;
+ END IF;
  IF OLD.state<>'draft' AND (to_jsonb(NEW)-'state') IS DISTINCT FROM (to_jsonb(OLD)-'state') THEN
   RAISE EXCEPTION 'ARENA_ROOM_TERMS_SEALED';
  END IF;
@@ -50,7 +78,7 @@ INSERT INTO public.directus_fields(collection,field,interface,readonly,hidden,re
  SELECT 'Arena_Rooms',v.field,v.interface,v.readonly,false,false,v.sort,v.note,v.options::json
  FROM (VALUES
  ('entry_capacity','input',false,7,'Maximum free entrants. Independent of number of offers.',NULL),
- ('price_cents','input',false,8,'0 = giveaway. Collector purchase offer price in cents.',NULL),
+ ('price_cents','input',false,8,'Giveaway = 0. For collector rooms, leave 0 until stock is reserved; set the price in cents before opening.',NULL),
  ('claim_deadline','datetime',false,9,'Deadline after the Drop.',NULL),
  ('micro_selection','select-dropdown',false,10,'Common only for giveaway; recognized numbers for collector offers.','{"choices":[{"text":"Common — next available","value":"common_sequential"},{"text":"Recognized rare — next available","value":"recognized_sequential"}]}'),
  ('macro_selection','select-dropdown',false,11,'Common only for giveaway. Collector offers can select rare tiers.','{"choices":[{"text":"Common","value":"common"},{"text":"Rare and above","value":"rare_and_above"},{"text":"Rare","value":"Rare"},{"text":"Medium Rare","value":"Medium Rare"},{"text":"Ultra Rare","value":"Ultra Rare"},{"text":"Legendary","value":"Legendary"},{"text":"Grail","value":"Grail"},{"text":"Ultra Grail","value":"Ultra Grail"},{"text":"Mega Grail","value":"Mega Grail"},{"text":"Ultimate","value":"Ultimate"}]}'),
@@ -64,3 +92,6 @@ UPDATE public.directus_fields SET readonly=true,note='Draft → reserved (stock 
  WHERE collection='Arena_Rooms' AND field='state';
 
 CREATE INDEX IF NOT EXISTS arena_rooms_pending_reservation_idx ON public."Arena_Rooms" ((reservation_request->>'status')) WHERE reservation_request->>'status' IN ('pending','running');
+
+
+UPDATE public.directus_fields SET note='Giveaway = 0. For collector rooms, leave 0 until stock is reserved; set the price in cents before opening.' WHERE collection='Arena_Rooms' AND field='price_cents';

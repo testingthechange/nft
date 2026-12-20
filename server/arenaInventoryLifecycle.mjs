@@ -8,7 +8,7 @@ const validDate=d=>typeof d==='string'&&Number.isFinite(Date.parse(d));
 export function planArenaInventoryMovement({room,units,action,asOf,evidence}={}){
  const transition=transitions[action];
  if(!transition||!uuid.test(room?.id??'')||!positive(room.albumEdition)||!positive(room.offerQuantity)||!validDate(room.claimDeadline)||!validDate(asOf)||!Array.isArray(units)||!units.length||units.length>room.offerQuantity)throw Error('ARENA_MOVEMENT_INVALID');
- if(!['giveaway','purchase_offer'].includes(room.distributionType)||!Number.isSafeInteger(room.priceCents)||room.priceCents<0||(room.distributionType==='giveaway'?room.priceCents!==0:room.priceCents===0))throw Error('ARENA_MOVEMENT_PRICE_INVALID');
+ if(!['giveaway','purchase_offer'].includes(room.distributionType)||!Number.isSafeInteger(room.priceCents)||room.priceCents<0||(room.distributionType==='giveaway'?room.priceCents!==0:room.priceCents===0&&action==='claim'))throw Error('ARENA_MOVEMENT_PRICE_INVALID');
  const [from,to,eventType]=transition;
  if(action==='reserve'&&(room.state!=='draft'||units.length!==room.offerQuantity||Date.parse(asOf)>=Date.parse(room.claimDeadline)))throw Error('ARENA_RESERVE_INVALID');
  if(action==='claim'&&(room.state!=='claim_open'||Date.parse(asOf)>=Date.parse(room.claimDeadline)||units.length!==1||evidence?.verified!==true||evidence.roomId!==room.id||evidence.reservationId!==units[0].reservationId||evidence.winnerId!==units[0].winnerId||!evidence.winnerId||typeof evidence.claimRef!=='string'||!evidence.claimRef||evidence.amountCents!==room.priceCents||(room.priceCents===0?evidence.kind!=='free_acceptance':evidence.kind!=='payment_confirmed')))throw Error('ARENA_CLAIM_EVIDENCE_REQUIRED');
@@ -27,3 +27,4 @@ export function planArenaInventoryMovement({room,units,action,asOf,evidence}={})
  }
  return {roomId:room.id,action,quantity:entries.length,entries,inventoryChanged:false,journalChanged:false,reservationAuthorized:false,distributionAuthorized:false};
 }
+

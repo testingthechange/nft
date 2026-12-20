@@ -163,7 +163,7 @@ async function dropReservedRoom(db,roomId,{asOf,random}={}){
  await db.query("SELECT pg_advisory_xact_lock(hashtext('collection1-macro-print'))");
  const r=await one(db,'SELECT * FROM public."Arena_Rooms" WHERE id=$1 FOR UPDATE',[roomId]);
  const t=await one(db,'SELECT * FROM ajine_private.arena_reserved_room_terms WHERE room_id=$1 FOR UPDATE',[roomId]);
- if(r.album_edition!==t.album_edition||r.offer_quantity!==t.offer_quantity||r.distribution_type!==t.distribution_type||new Date(r.drop_at).getTime()!==new Date(t.drop_at).getTime())throw Error('ARENA_DROP_ROOM_TERMS_CONFLICT');
+ if(r.album_edition!==t.album_edition||r.offer_quantity!==t.offer_quantity||r.distribution_type!==t.distribution_type||r.price_cents!==t.price_cents||new Date(r.drop_at).getTime()!==new Date(t.drop_at).getTime())throw Error('ARENA_DROP_ROOM_TERMS_CONFLICT');
  const prior=await read(db,'SELECT * FROM ajine_private.arena_reserved_drop_runs WHERE room_id=$1',[roomId]);
  if(prior.length){
   const p=prior[0];
@@ -333,7 +333,7 @@ export async function dryRunArenaRoomReservation(db,{editionId=2,quantity=3,mixe
   await ensureRoomSchema(db,migrations);
   const initial=(await readMicro(db,editionId)).b,macroInitial=await macroBalances(db);
   const now=Date.now(),drop=new Date(now+3600000),deadline=new Date(now+86400000),outputs=[];
-  for(const [distribution,qty,price,micro,macro] of [['giveaway',quantity,0,'common_sequential','common'],['purchase_offer',3,3000,'recognized_sequential','Rare']]){
+  for(const [distribution,qty,price,micro,macro] of [['giveaway',quantity,0,'common_sequential','common'],['purchase_offer',3,0,'recognized_sequential','Rare']]){
    const id=randomUUID();
    await db.query('INSERT INTO public."Arena_Rooms"(id,room_number,album_edition,offer_quantity,distribution_type,drop_at,state,entry_capacity,price_cents,claim_deadline,micro_selection,macro_selection) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',[id,'ROLLBACK-RESERVATION-'+id,editionId,qty,distribution,drop,'draft',qty,price,deadline,micro,macro]);
    if(mixed&&distribution==='purchase_offer')await db.query('UPDATE public."Arena_Rooms" SET offer_lines=$2::jsonb WHERE id=$1',[id,JSON.stringify([{quantity:1,microSelection:'recognized_sequential',macroSelection:'common'},{quantity:1,microSelection:'common_sequential',macroSelection:'Rare'},{quantity:1,microSelection:'recognized_sequential',macroSelection:'Rare'}])]);
@@ -358,6 +358,21 @@ export async function dryRunArenaRoomReservation(db,{editionId=2,quantity=3,mixe
     await db.query("SELECT set_config('ajine.arena_room_request','no',true)");
     if(done.state!=='reserved'||done.reservation_request.status!=='succeeded')throw Error('ARENA_ROOM_REQUEST_COMPLETION_TEST_FAILED');
    }
+   if(requestGuard&&distribution==='purchase_offer'){
+    const verifyReject=async(sql,expected)=>{
+     await db.query('SAVEPOINT pricing_test');
+     let rejected=false;try{await db.query(sql,[id]);}catch(e){rejected=e.message===expected;}
+     await db.query('ROLLBACK TO SAVEPOINT pricing_test');await db.query('RELEASE SAVEPOINT pricing_test');
+     if(!rejected)throw Error('ARENA_PRICE_GUARD_TEST_FAILED');
+    };
+    await verifyReject('UPDATE public."Arena_Rooms" SET state=\'entry_open\' WHERE id=$1','ARENA_ROOM_PRICE_NOT_READY');
+    await db.query('UPDATE public."Arena_Rooms" SET price_cents=3500 WHERE id=$1',[id]);
+    const priced=await one(db,'SELECT price_cents FROM ajine_private.arena_reserved_room_terms WHERE room_id=$1',[id]);
+    if(priced.price_cents!==3500)throw Error('ARENA_PRICE_TERMS_READBACK');
+    await verifyReject('UPDATE public."Arena_Rooms" SET price_cents=3600,offer_quantity=offer_quantity+1 WHERE id=$1','ARENA_ROOM_TERMS_SEALED');
+    await db.query('UPDATE public."Arena_Rooms" SET state=\'entry_open\' WHERE id=$1',[id]);
+    await verifyReject('UPDATE public."Arena_Rooms" SET price_cents=3600 WHERE id=$1','ARENA_ROOM_TERMS_SEALED');
+   }
    if(out.quantity!==qty||!replay.replayed||JSON.stringify(out.pairs)!==JSON.stringify(replay.pairs)||(!mixed||distribution==='giveaway')&&out.pairs.some(p=>p.microRarity!==(distribution==='giveaway'?'Common':'Rare')||!macroMatchesRoomSelection(p.macroRarity,macro)))throw Error('ARENA_ROOM_TEST_RECEIPT_CONFLICT');
    if(mixed&&distribution==='purchase_offer'&&(!out.summary||out.summary.lines.length!==3||!verifyArenaOfferLineReceipt(out.summary.lines,out.pairs)))throw Error('ARENA_MIXED_TEST_RECEIPT_CONFLICT');
    outputs.push({distribution,quantity:qty,pairs:out.pairs,summary:out.summary});
@@ -366,6 +381,7 @@ export async function dryRunArenaRoomReservation(db,{editionId=2,quantity=3,mixe
   const pairs=outputs.flatMap(x=>x.pairs);
   if(new Set(pairs.map(p=>p.microCopyNumber)).size!==n||new Set(pairs.map(p=>p.macroSerial)).size!==n||final.available_copies!==initial.available_copies-n||final.reserved_copies!==initial.reserved_copies+n||final.issued_copies!==initial.issued_copies||final.held_copies!==initial.held_copies||
    macroFinal.available!==macroInitial.available-n||macroFinal.reserved!==macroInitial.reserved+n||macroFinal.issued!==macroInitial.issued)throw Error('ARENA_ROOM_TEST_BALANCE_CONFLICT');
-  return {editionId,rooms:outputs.map(x=>({...x,pairs:x.pairs.length>10?x.pairs.slice(0,5):x.pairs})),totalReserved:n,...(requestGuard?{requestGuardVerified:true}:{}),microBalanced:true,macroBalanced:true,replayStable:true,rolledBack:true,inventoryChanged:false,roomOpened:false};
+  return {editionId,rooms:outputs.map(x=>({...x,pairs:x.pairs.length>10?x.pairs.slice(0,5):x.pairs})),totalReserved:n,...(requestGuard?{requestGuardVerified:true,pricingGuardVerified:true}:{}),microBalanced:true,macroBalanced:true,replayStable:true,rolledBack:true,inventoryChanged:false,roomOpened:false};
  },{rollback:true});
 }
+

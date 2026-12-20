@@ -42,3 +42,8 @@ test('200 reserved, 10 independent Standard issues, 185 claims, 15 returns conse
  assert.deepEqual(micro,{available:19754,reserved:0,issued:246});
  assert.deepEqual(macro,{INVENTORY_ASSET:39999805,RESERVED_CARDS:0,PRINTED_CARDS:195});
 });
+test('collector stock can reserve before price but not claim at zero',()=>{
+ const paid={...room,distributionType:'purchase_offer',priceCents:0};
+ assert.equal(planArenaInventoryMovement({room:paid,units,action:'reserve',asOf:before}).quantity,200);
+ assert.throws(()=>planArenaInventoryMovement({room:{...paid,state:'claim_open'},units:[held[0]],action:'claim',asOf:before,evidence:{verified:true,roomId:id,reservationId:held[0].reservationId,winnerId:held[0].winnerId,claimRef:'test',amountCents:0,kind:'free_acceptance'}}),/PRICE_INVALID/);
+});
