@@ -43,12 +43,13 @@ export async function processAlbumBackRegistration(registrationId,{env=process.e
  if(!rules.length||rules.length>=100||rules.some(r=>r.campaign_id))throw Error('ARTWORK_RULES_UNAVAILABLE');
  const verifiedRegistration=arenaGathering?.verifiedRegistration??{verified:true,...(edition?{microEdition:edition}:{}),record:{registration_id:e.registrationId,album_id:e.albumId,album_copy_number:e.copyNumber}};
  const preview=await gather({verifiedRegistration},{rules});
- if(e.arena&&preview.record?.manifest_id!==e.arena.manifestId)throw Error('ARENA_ALBUM_BACK_MANIFEST_MISMATCH');
+ if((e.arena||edition?.reservedManifestId)&&preview.record?.manifest_id!==(e.arena?.manifestId??edition.reservedManifestId))throw Error('ARENA_ALBUM_BACK_MANIFEST_MISMATCH');
  row=(await store({verifiedRegistration,preview},{token})).record;
  }
  if(row.registration_id!==e.registrationId||row.album_id!==e.albumId||row.copy_number!==e.copyNumber)throw Error('ARTWORK_IDENTITY_MISMATCH');
- if(e.arena&&row.manifest_id!==e.arena.manifestId)throw Error('ARENA_ALBUM_BACK_MANIFEST_MISMATCH');
+ if((e.arena||edition?.reservedManifestId)&&row.manifest_id!==(e.arena?.manifestId??edition.reservedManifestId))throw Error('ARENA_ALBUM_BACK_MANIFEST_MISMATCH');
  if(edition&&(row.rules_version!=='micro-edition-v2:'+edition.editionId||row.edition!==microEditionLabel(edition.editionNumber)||row.background_color_hex!==edition.backsideColor.toUpperCase()))throw Error('MICRO_ALBUM_BACK_MISMATCH');
+ if(edition?.reservedManifestId&&row.rarity!==edition.reservedRarity)throw Error('RESERVED_MICRO_RARITY_MISMATCH');
  buildAlbumBackReturn(row);
  return deliver(row,{env});
 }
@@ -57,9 +58,37 @@ async function pendingIds(env,after){
  try{
  await c.connect();await c.query('BEGIN READ ONLY');
  if((await c.query('SELECT current_database() AS name')).rows[0]?.name!=='directus_h9v5')throw Error('DATABASE_IDENTITY_MISMATCH');
- const r=await c.query("SELECT r.id::text AS id FROM public.ajine_sandbox_registrations r WHERE r.share_id ~ '^share_[0-9]+$' AND (r.arena_slot_number=0 OR (r.arena_slot_number>0 AND r.arena_gathering_inspected_at IS NOT NULL)) AND r.id >= $1 AND r.id > $2 AND NOT EXISTS (SELECT 1 FROM public.ajine_album_back_projection p WHERE p.registration_id=r.id::text) ORDER BY r.id LIMIT 10",[env.AJINE_ALBUM_BACK_MIN_REGISTRATION_ID,after]);
+ const r=await c.query("SELECT r.id::text AS id FROM public.ajine_sandbox_registrations r WHERE r.share_id ~ '^share_[0-9]+$' AND (r.arena_slot_number=0 OR (r.arena_slot_number>0 AND r.arena_gathering_inspected_at IS NOT NULL)) AND r.id >= $1 AND r.id > $2 AND NOT COALESCE(r.micro_edition_snapshot ? 'arenaReservedClaimId',false) AND NOT EXISTS (SELECT 1 FROM public.ajine_album_back_projection p WHERE p.registration_id=r.id::text) ORDER BY r.id LIMIT 10",[env.AJINE_ALBUM_BACK_MIN_REGISTRATION_ID,after]);
  await c.query('ROLLBACK');return r.rows.map(x=>x.id);
  }finally{await c.end().catch(()=>{});}
+}
+// Prioritize new reserved claims independently of the legacy back-artwork sweep.
+async function pendingReservedArtworkIds(env){
+ const c=new pg.Client({connectionString:env.AJINE_COMMERCIAL_READONLY_DATABASE_URL,connectionTimeoutMillis:5000,statement_timeout:7000});
+ try{
+  await c.connect();await c.query('BEGIN READ ONLY');
+  if((await c.query('SELECT current_database() AS name')).rows[0]?.name!=='directus_h9v5')throw Error('DATABASE_IDENTITY_MISMATCH');
+  const r=await c.query(`SELECT r.id::text AS id FROM public.ajine_sandbox_registrations r
+   WHERE r.micro_edition_snapshot ? 'arenaReservedClaimId' AND
+    (NOT EXISTS(SELECT 1 FROM public.ajine_album_back_projection p WHERE p.registration_id=r.id::text)
+     OR NOT EXISTS(SELECT 1 FROM public.ajine_mystery_preview_projection p WHERE p.registration_id=r.id::text))
+    ORDER BY r.id LIMIT 25`);
+  return r.rows.map(x=>x.id);
+ }finally{await c.end().catch(()=>{});}
+}
+async function processReservedArtwork(env){
+ const ids=await pendingReservedArtworkIds(env);
+ if(!ids.length)return;
+ const {assembleReservedArenaArtwork}=await import('./reservedArenaArtwork.mjs');
+ const db=new pg.Client({connectionString:env.AJINE_CAMPAIGN_DATABASE_URL,connectionTimeoutMillis:5000,statement_timeout:30000});
+ try{
+  await db.connect();
+  if(!(await db.query('SELECT pg_try_advisory_lock(hashtext($1)) AS acquired',['reserved-arena-artwork'])).rows[0]?.acquired)return;
+  for(const registrationId of ids){
+   try{await assembleReservedArenaArtwork(db,{registrationId,env});console.info('RESERVED_ARENA_ARTWORK_DELIVERED',JSON.stringify({registrationId}));}
+   catch(e){console.warn('RESERVED_ARENA_ARTWORK_HELD',JSON.stringify({registrationId,code:/^[A-Z_0-9]{1,80}$/.test(e.message??'')?e.message:'UNCLASSIFIED'}));}
+  }
+ }finally{await db.end().catch(()=>{});}
 }
 export function startAlbumBackAutomation(env=process.env){
  if(env.AJINE_ALBUM_BACK_AUTOMATION_ENABLED!=='true')return;
@@ -68,6 +97,7 @@ export function startAlbumBackAutomation(env=process.env){
  const tick=async()=>{
  if(running)return;running=true;
  try{
+ await processReservedArtwork(env).catch(e=>console.warn('RESERVED_ARENA_ARTWORK_SWEEP_HELD',/^[A-Z_0-9]{1,80}$/.test(e.message??'')?e.message:'UNCLASSIFIED'));
  const ids=await pendingIds(env,after);
  for(const id of ids){
  after=id;
@@ -80,3 +110,4 @@ export function startAlbumBackAutomation(env=process.env){
  };
  void tick();setInterval(tick,300000).unref();
 }
+
