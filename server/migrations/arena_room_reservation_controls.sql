@@ -54,6 +54,28 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'ARENA_RESERVED_PRICE_TERMS_CONFLICT'; END IF;
   RETURN NEW;
  END IF;
+ -- Administrative schedule correction before any entry or award; no pair changes.
+ IF OLD.state='reserved' AND NEW.state='reserved'
+  AND (NEW.drop_at IS DISTINCT FROM OLD.drop_at OR NEW.claim_deadline IS DISTINCT FROM OLD.claim_deadline)
+  AND (to_jsonb(NEW)-'drop_at'-'claim_deadline') IS NOT DISTINCT FROM (to_jsonb(OLD)-'drop_at'-'claim_deadline') THEN
+  IF current_setting('ajine.arena_room_reschedule',true) IS DISTINCT FROM 'yes'
+   OR OLD.reservation_request->>'status' IS DISTINCT FROM 'succeeded'
+   OR NEW.drop_at IS NULL OR NEW.drop_at<=clock_timestamp()
+   OR NEW.claim_deadline IS NULL OR NEW.claim_deadline<=NEW.drop_at
+   OR EXISTS(SELECT 1 FROM ajine_private.arena_reserved_room_entries WHERE room_id=OLD.id)
+   OR EXISTS(SELECT 1 FROM ajine_private.arena_reserved_drop_runs WHERE room_id=OLD.id)
+   OR EXISTS(SELECT 1 FROM ajine_private.arena_reserved_claim_checkout WHERE room_id=OLD.id)
+   OR (SELECT count(*) FROM ajine_private.arena_paired_reservations WHERE room_id=OLD.id AND state='reserved')<>OLD.offer_quantity
+  THEN RAISE EXCEPTION 'ARENA_ROOM_RESCHEDULE_NOT_ALLOWED'; END IF;
+  UPDATE ajine_private.arena_reserved_room_terms
+   SET drop_at=NEW.drop_at,claim_deadline=NEW.claim_deadline
+   WHERE room_id=OLD.id AND drop_at=OLD.drop_at AND claim_deadline=OLD.claim_deadline
+    AND album_edition=OLD.album_edition AND price_cents=OLD.price_cents
+    AND offer_quantity=OLD.offer_quantity AND entry_capacity=OLD.entry_capacity
+    AND distribution_type=OLD.distribution_type;
+  IF NOT FOUND THEN RAISE EXCEPTION 'ARENA_ROOM_RESCHEDULE_TERMS_CONFLICT'; END IF;
+  RETURN NEW;
+ END IF;
  IF NEW.state='entry_open' AND OLD.state IS DISTINCT FROM NEW.state THEN
   IF OLD.state<>'reserved' OR NOT EXISTS (SELECT 1 FROM ajine_private.arena_reserved_room_terms t WHERE t.room_id=OLD.id
     AND t.price_cents=NEW.price_cents AND ((t.distribution_type='giveaway' AND t.price_cents=0)
