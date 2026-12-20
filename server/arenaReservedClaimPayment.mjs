@@ -9,7 +9,7 @@ const valid=i=>uuid.test(i?.reservationId??'')&&uuid.test(i.roomId??'')&&owner.t
 const metadata=i=>({ajine_reserved_arena:'true',reservation_id:i.reservationId,room_id:i.roomId,owner_ref:i.ownerRef,album_id:i.albumId,copy_number:String(i.copyNumber)});
 export function buildReservedArenaCheckout(i,{now=Math.floor(Date.now()/1000)}={}){
  if(!valid(i)||i.expiresAt<now+1800||i.expiresAt>now+86400)throw Error('ARENA_CHECKOUT_TERMS_INVALID');
- const params=new URLSearchParams({mode:'payment','payment_method_types[0]':'card',
+ const params=new URLSearchParams({mode:'payment','allowed_payment_method_types[0]':'card',
   'line_items[0][quantity]':'1','line_items[0][price_data][currency]':'usd',
   'line_items[0][price_data][unit_amount]':String(i.priceCents),
   'line_items[0][price_data][product_data][name]':'Block Radius Arena — Copy #'+i.copyNumber+' (TEST)',
@@ -49,7 +49,7 @@ export async function requestReservedArenaStripe(i,{env=process.env,fetcher=fetc
   // Never expose the Stripe message, request body, credentials, or customer data.
   const payload=await response.json().catch(()=>null),e=payload?.error;
   const codes=new Set(['api_key_expired','parameter_unknown','parameter_invalid_integer','parameter_invalid_string','parameter_missing','resource_missing','idempotency_key_in_use','account_invalid','rate_limit','invalid_request_error']);
-  const params=new Map([['expires_at','EXPIRES_AT'],['success_url','SUCCESS_URL'],['cancel_url','CANCEL_URL'],['payment_method_types','PAYMENT_METHOD_TYPES'],['payment_method_types[0]','PAYMENT_METHOD_TYPES'],['allow_promotion_codes','ALLOW_PROMOTION_CODES'],['line_items','LINE_ITEMS'],['mode','MODE']]);
+  const params=new Map([['expires_at','EXPIRES_AT'],['success_url','SUCCESS_URL'],['cancel_url','CANCEL_URL'],['payment_method_types','PAYMENT_METHOD_TYPES'],['payment_method_types[0]','PAYMENT_METHOD_TYPES'],['allowed_payment_method_types','ALLOWED_PAYMENT_METHOD_TYPES'],['allowed_payment_method_types[0]','ALLOWED_PAYMENT_METHOD_TYPES'],['allow_promotion_codes','ALLOW_PROMOTION_CODES'],['line_items','LINE_ITEMS'],['mode','MODE']]);
   const status=Number.isInteger(response.status)&&response.status>=400&&response.status<600?response.status:502;
   const suffix=params.get(e?.param)??(codes.has(e?.code)?e.code.toUpperCase():null);
   const error='ARENA_CHECKOUT_STRIPE_HTTP_'+status+(suffix?'_'+suffix:'');
