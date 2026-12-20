@@ -1,3 +1,4 @@
+import {arenaReservedEntryRoute} from './arenaReservedEntry.mjs';
 import {arenaRoomReservationActionRoute,startArenaRoomReservationWorker} from './arenaRoomReservationAction.mjs';
 import {arenaStandardCheckoutRoute} from './arenaStandardCheckoutRoute.mjs';
 import {cerealMicroRoute} from './cerealMicroReport.mjs';
@@ -120,6 +121,7 @@ createServer(async (req, res) => {
   }
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
+    if(await arenaReservedEntryRoute(req,res,path,json,readJson))return;
     if(await arenaRoomReservationActionRoute(req,res,path,json,readJson))return;
     if(await arenaStandardCheckoutRoute(req,res,path,json,readJson))return;
     if(await cerealMicroRoute(req,res,path,json))return;
@@ -1262,4 +1264,5 @@ createServer(async (req, res) => {
       .catch(()=>console.error('AJINE_PRIVATE_REGISTRY_CONNECTION_FAIL'));
   }
 });
+
 
