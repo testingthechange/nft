@@ -51,9 +51,34 @@ export async function enterReservedRoom(db,id,userId,{enter=false}={}){
   return {entered:true,entryId:e.id,replayed:false,room:publicRoom({...r,entered:r.entered+1})};
  });
 }
+// Only authenticated winners with an outstanding reservation and an open
+// claim window are included. Reading the inbox never claims or clears it.
+export async function readReservedArenaInbox(db,userId){
+ if(!owner.test(userId??'')||userId.length>128)throw fail('INVALID_ENTRY',400);
+ if((await one(db,'SELECT current_database() AS name')).name!=='ajine_nft_postgres')throw fail('DATABASE_MISMATCH',503);
+ const offers=await rows(db,`SELECT r.id AS "roomId", r.room_number AS "roomNumber", a.album_title AS title,
+  a.artist_name AS artist, e.edition_number AS "editionNumber", p.copy_number AS "copyNumber",
+  (SELECT pair->>'microRarity' FROM jsonb_array_elements(r.reserved_pairs) pair WHERE pair->>'reservationId'=p.id::text) AS "microRarity",
+  p.character_code AS "macroCharacter", p.rarity_tier AS "macroRarity",
+  t.distribution_type AS "distributionType", t.price_cents AS "priceCents",
+  t.claim_deadline AS "claimDeadline", p.id AS "reservationId"
+ FROM ajine_private.arena_reserved_room_entries n
+ JOIN ajine_private.arena_reserved_drop_awards w ON (w.room_id,w.entry_id)=(n.room_id,n.id)
+ JOIN ajine_private.arena_paired_reservations p ON (p.room_id,p.id)=(w.room_id,w.reservation_id)
+ JOIN ajine_private.arena_reserved_room_terms t ON t.room_id=w.room_id
+ JOIN public."Arena_Rooms" r ON r.id=t.room_id
+ JOIN public."Edition_Micro" e ON e.id=t.album_edition
+ JOIN public."AJINE_Album_Campaigns" a ON a.id=e.album_campaign
+ WHERE n.owner_ref=$1 AND r.state='claim_open' AND p.state='reserved'
+  AND r.reservation_request->>'status'='succeeded' AND t.claim_deadline>statement_timestamp()
+  AND r.price_cents=t.price_cents
+  AND ((t.distribution_type='giveaway' AND t.price_cents=0) OR (t.distribution_type='purchase_offer' AND t.price_cents>0))
+ ORDER BY t.claim_deadline,r.id,w.position`,[userId]);
+ return {count:offers.length,offers,purchaseAuthorized:false,claimAuthorized:false};
+}
 async function connect(env){const {default:pg}=await import('pg');const db=new pg.Client({connectionString:env.AJINE_CAMPAIGN_DATABASE_URL,connectionTimeoutMillis:5000,statement_timeout:15000});await db.connect();return db;}
 export async function arenaReservedEntryRoute(req,res,path,json,readJson,{env=process.env,openDb=connect,verify=verifyClerkRegistrationIdentity}={}){
- if(path!==base&&path!==base+'/entry'&&path!==admin)return false;
+ if(path!==base&&path!==base+'/entry'&&path!==base+'/inbox'&&path!==admin)return false;
  const isAdmin=path===admin;
  if(!isAdmin){if(req.headers.origin&&req.headers.origin!==origin){json(res,403,{ok:false});return true;}
  res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');
@@ -73,9 +98,15 @@ export async function arenaReservedEntryRoute(req,res,path,json,readJson,{env=pr
   if(!['GET','POST'].includes(req.method))throw fail('METHOD_NOT_ALLOWED',405);
   let identity;try{identity=await verify({authorization:req.headers.authorization,issuer:env.AJINE_CUSTOMER_CLERK_ISSUER,audience:env.CLERK_JWT_AUDIENCE});}catch{throw fail('SIGN_IN_REQUIRED',401);}
   if(!identity?.verified)throw fail('SIGN_IN_REQUIRED',401);
+  if(path===base+'/inbox'){
+   if(req.method!=='GET')throw fail('METHOD_NOT_ALLOWED',405);
+   res.setHeader('Cache-Control','private, no-store');
+   db=await openDb(env);json(res,200,{ok:true,...await readReservedArenaInbox(db,identity.userId)});return true;
+  }
   const id=req.method==='POST'?(await readJson(req))?.roomId:new URL(req.url,'http://localhost').searchParams.get('roomId');
   db=await openDb(env);json(res,200,{ok:true,...await enterReservedRoom(db,id,identity.userId,{enter:req.method==='POST'}),purchaseAuthorized:false});
  }catch(e){const safe=/^[A-Z_]{3,60}$/.test(e.message)?e.message:'ARENA_ENTRY_UNAVAILABLE';json(res,e.http??503,{ok:false,error:safe});}
  finally{if(db)await db.end().catch(()=>{});}
  return true;
 }
+
