@@ -1,3 +1,4 @@
+import {arenaRoomReservationActionRoute,startArenaRoomReservationWorker} from './arenaRoomReservationAction.mjs';
 import {arenaStandardCheckoutRoute} from './arenaStandardCheckoutRoute.mjs';
 import {cerealMicroRoute} from './cerealMicroReport.mjs';
 import {cerealMacroRoute} from './cerealMacroReport.mjs';
@@ -119,6 +120,7 @@ createServer(async (req, res) => {
   }
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
+    if(await arenaRoomReservationActionRoute(req,res,path,json,readJson))return;
     if(await arenaStandardCheckoutRoute(req,res,path,json,readJson))return;
     if(await cerealMicroRoute(req,res,path,json))return;
     if(await cerealMacroRoute(req,res,path,json))return;
@@ -1228,6 +1230,7 @@ createServer(async (req, res) => {
   }
 }).listen(PORT, '0.0.0.0', () => {
   console.log('AJINE NFT API listening on port ' + PORT);
+  startArenaRoomReservationWorker();
   startArenaScheduledManufacturing();
 
 // Legacy scheduled quantity injection is retired. Serial dilution is independent and operator-submitted.
