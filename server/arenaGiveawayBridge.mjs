@@ -1,3 +1,4 @@
+import {readGiftEdition,deliverGift} from './projectGiveDelivery.mjs';
 import {timingSafeEqual} from 'node:crypto';
 import {createGiveawayCheckout,readVerifiedGiveawayCheckout} from './arenaReservedGiveawayAuthority.mjs';
 
@@ -12,7 +13,7 @@ async function connect(env){
 }
 
 export async function giveawayBridge(req,res,path,json,readJson,{
- env=process.env,openDb=connect,checkout=createGiveawayCheckout,receipt=readVerifiedGiveawayCheckout
+ env=process.env,openDb=connect,checkout=createGiveawayCheckout,receipt=readVerifiedGiveawayCheckout,context=readGiftEdition,deliver=deliverGift
 }={}){
  if(path!=='/api/internal/arena-beta-giveaway')return false;
  const send=(status,data={ok:false})=>{json(res,status,data);return true;};
@@ -25,9 +26,10 @@ export async function giveawayBridge(req,res,path,json,readJson,{
     !env.AJINE_CAMPAIGN_DATABASE_URL)return send(503);
  let db;
  try{
-  const {action,reservationId,ownerRef}=await readJson(req);
-  if(action==='ready')return send(200,{ok:true,sandbox:true,roomId,albumId});
-  if(!['checkout','complete'].includes(action)||typeof reservationId!=='string'||!uuid.test(reservationId)||
+  const {action,reservationId,ownerRef,registrationId}=await readJson(req);
+  const delivery=env.AJINE_PROJECT_GIVE_DELIVERY_ENABLED==='true'&&env.AJINE_DIRECTUS_PREPRINT_READ_ENABLED==='true'&&Boolean(env.AJINE_COMMERCIAL_READONLY_DATABASE_URL);
+  if(action==='ready')return send(200,{ok:true,sandbox:true,roomId,albumId,delivery});
+  if(!(['checkout','complete'].includes(action)||(delivery&&['acceptance','issue'].includes(action)))||typeof reservationId!=='string'||!uuid.test(reservationId)||
      typeof ownerRef!=='string'||!/^user_[A-Za-z0-9]{1,123}$/.test(ownerRef))return send(400);
   db=await openDb(env);
   const input={reservationId,ownerRef,roomId,albumId};
@@ -35,6 +37,13 @@ export async function giveawayBridge(req,res,path,json,readJson,{
   const r=await receipt(db,input,{env});
   if(r.kind!=='free_acceptance'||r.verified!==true||r.ownerRef!==ownerRef||r.amountCents!==0||
      r.paymentIntent!==null||r.roomId!==roomId||r.albumId!==albumId||r.reservationId!==reservationId)return send(409);
+  if(action==='acceptance')return send(200,{ok:true,sandbox:true,receipt:r,...await context(db,r)});
+  if(action==='issue'){
+   if(typeof registrationId!=='string'||!/^[1-9][0-9]*$/.test(registrationId))return send(400);
+   await context(db,r);
+   const claim=await deliver(db,r,registrationId,env);
+   return send(200,{ok:true,sandbox:true,claim});
+  }
   return send(200,{ok:true,sandbox:true,accepted:true,issued:false,reservationId,copyNumber:r.copyNumber});
  }catch{return send(409);}
  finally{if(db)await db.end().catch(()=>{});}
