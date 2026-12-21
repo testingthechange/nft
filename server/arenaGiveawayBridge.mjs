@@ -28,6 +28,25 @@ export async function giveawayBridge(req,res,path,json,readJson,{
  try{
   const {action,reservationId,ownerRef,registrationId}=await readJson(req);
   const delivery=env.AJINE_PROJECT_GIVE_DELIVERY_ENABLED==='true'&&env.AJINE_DIRECTUS_PREPRINT_READ_ENABLED==='true'&&Boolean(env.AJINE_COMMERCIAL_READONLY_DATABASE_URL);
+  if(action==='notices'&&delivery){
+   db=await openDb(env);
+   const {rows}=await db.query(`SELECT DISTINCT n.owner_ref AS "ownerRef", t.claim_deadline AS "claimDeadline"
+ FROM ajine_private.arena_reserved_room_terms t
+ JOIN public."Arena_Rooms" r ON r.id=t.room_id
+ JOIN public."Edition_Micro" e ON e.id=t.album_edition
+ JOIN public."AJINE_Album_Campaigns" a ON a.id=e.album_campaign
+ JOIN ajine_private.arena_reserved_drop_runs d ON d.room_id=t.room_id
+ JOIN ajine_private.arena_reserved_drop_awards w ON w.room_id=t.room_id
+ JOIN ajine_private.arena_reserved_room_entries n ON (n.room_id,n.id)=(w.room_id,w.entry_id)
+ JOIN ajine_private.arena_paired_reservations p ON (p.room_id,p.id)=(w.room_id,w.reservation_id)
+ WHERE r.id=$1 AND a.album_id=$2 AND r.state='claim_open' AND t.claim_deadline>now()
+ AND t.distribution_type='giveaway' AND t.price_cents=0 AND r.price_cents=0
+ AND t.entry_capacity=10 AND t.entry_capacity=t.offer_quantity AND d.entrant_count=t.entry_capacity
+ AND d.winner_count=t.offer_quantity AND d.release_count=0
+ AND r.reservation_request->>'status'='succeeded' AND p.state='reserved'`,[roomId,albumId]);
+   if(rows.length>2)return send(409);
+   return send(200,{ok:true,sandbox:true,roomId,albumId,participants:rows});
+  }
   if(action==='ready')return send(200,{ok:true,sandbox:true,roomId,albumId,delivery});
   if(!(['checkout','complete'].includes(action)||(delivery&&['acceptance','issue'].includes(action)))||typeof reservationId!=='string'||!uuid.test(reservationId)||
      typeof ownerRef!=='string'||!/^user_[A-Za-z0-9]{1,123}$/.test(ownerRef))return send(400);
