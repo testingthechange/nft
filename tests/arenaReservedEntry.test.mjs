@@ -29,6 +29,8 @@ test('winner inbox is private, read-only, and counts pending offers not entries'
  const result=await readReservedArenaInbox(db,'user_winner');
  assert.equal(result.count,1);assert.equal(result.claimAuthorized,false);
  assert.deepEqual(queries[1][1],['user_winner']);
+ // The free claim control matches both the room and the album.
+ assert.match(queries[1][0],/a\.album_id AS "albumId"/);
  for(const x of ["n.owner_ref=$1","r.state='claim_open'","p.state='reserved'","t.claim_deadline>statement_timestamp()","arena_reserved_drop_awards"])assert.ok(queries[1][0].includes(x));
  assert.ok(queries.every(([q])=>q.startsWith('SELECT')));
  await assert.rejects(readReservedArenaInbox(db,'other'),/INVALID_ENTRY/);

@@ -123,7 +123,7 @@ export async function enterReservedRoom(db,id,userId,{enter=false,seatNumber,sea
 export async function readReservedArenaInbox(db,userId){
  if(!owner.test(userId??'')||userId.length>128)throw fail('INVALID_ENTRY',400);
  if((await one(db,'SELECT current_database() AS name')).name!=='ajine_nft_postgres')throw fail('DATABASE_MISMATCH',503);
- const offers=await rows(db,`SELECT r.id AS "roomId", r.room_number AS "roomNumber", a.album_title AS title,
+ const offers=await rows(db,`SELECT r.id AS "roomId", r.room_number AS "roomNumber", a.album_id AS "albumId", a.album_title AS title,
   a.artist_name AS artist, e.edition_number AS "editionNumber", p.copy_number AS "copyNumber",
   (SELECT pair->>'microRarity' FROM jsonb_array_elements(r.reserved_pairs) pair WHERE pair->>'reservationId'=p.id::text) AS "microRarity",
   p.character_code AS "macroCharacter", p.rarity_tier AS "macroRarity",
