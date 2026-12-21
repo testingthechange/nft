@@ -21,6 +21,7 @@ export async function prepareGiveawayCheckout(db,input,{env=process.env}={}){
    AND r.reservation_request->>'status'='succeeded' AND t.claim_deadline>clock_timestamp()
    AND EXISTS(SELECT 1 FROM jsonb_array_elements(r.reserved_pairs) pair WHERE pair->>'reservationId'=p.id::text AND pair->>'microRarity'='Common' AND pair->>'macroRarity'='Common')
    FOR UPDATE OF r,p`,[reservationId,ownerRef]);
+  if(input.roomId && (input.roomId!==r.room_id||input.albumId!==r.album_id))throw Error("ARENA_GIVEAWAY_ROOM_CONFLICT");
   const prior=(await db.query('SELECT * FROM ajine_private.arena_reserved_giveaway_checkout WHERE reservation_id=$1',[reservationId])).rows[0];
   if(prior){if(['reservation_id','room_id','owner_ref','album_id','copy_number','price_cents'].some(k=>prior[k]!==r[k])||prior.issued_at||prior.expires_at>r.deadline_seconds||prior.expires_at<=r.now_seconds)throw Error('ARENA_GIVEAWAY_INTENT_CONFLICT');return prior;}
   const expires=Math.min(r.deadline_seconds,r.now_seconds+23*3600);if(expires-r.now_seconds<1860)throw Error('ARENA_GIVEAWAY_WINDOW_TOO_SHORT');
@@ -37,6 +38,7 @@ export async function createGiveawayCheckout(db,input,{env=process.env,request=r
 export async function readVerifiedGiveawayCheckout(db,input,{env=process.env,request=requestGiveawayStripe}={}){
  guard(input,env);if((await one(db,'SELECT current_database() AS name')).name!=='ajine_nft_postgres')throw Error('NFT_DB_MISMATCH');
  const h=await one(db,'SELECT * FROM ajine_private.arena_reserved_giveaway_checkout WHERE reservation_id=$1 AND owner_ref=$2',[input.reservationId,input.ownerRef]);
+ if(input.roomId && (input.roomId!==h.room_id||input.albumId!==h.album_id))throw Error("ARENA_GIVEAWAY_ROOM_CONFLICT");
  if(!h.stripe_session_id)throw Error('ARENA_GIVEAWAY_SESSION_REQUIRED');const i=id(h);
  const verified=verifyGiveawayCheckout(await request(i,{env,session:h.stripe_session_id}),i,{completed:true,expectedSessionId:h.stripe_session_id});
  const saved=await tx(db,()=>one(db,`UPDATE ajine_private.arena_reserved_giveaway_checkout SET verified_at=COALESCE(verified_at,clock_timestamp()) WHERE reservation_id=$1 AND owner_ref=$2 AND stripe_session_id=$3 AND (verified_at IS NOT NULL OR clock_timestamp()<to_timestamp(expires_at)) RETURNING verified_at`,[i.reservationId,i.ownerRef,h.stripe_session_id]));

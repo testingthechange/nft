@@ -1,0 +1,41 @@
+import {timingSafeEqual} from 'node:crypto';
+import {createGiveawayCheckout,readVerifiedGiveawayCheckout} from './arenaReservedGiveawayAuthority.mjs';
+
+const roomId='f5f046fe-8903-4549-8930-ce1543032c37';
+const albumId='ALBUM-BETA-share_899098';
+const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+async function connect(env){
+ const {default:pg}=await import('pg');
+ const db=new pg.Client({connectionString:env.AJINE_CAMPAIGN_DATABASE_URL,connectionTimeoutMillis:5000,statement_timeout:15000});
+ await db.connect();
+ return db;
+}
+
+export async function giveawayBridge(req,res,path,json,readJson,{
+ env=process.env,openDb=connect,checkout=createGiveawayCheckout,receipt=readVerifiedGiveawayCheckout
+}={}){
+ if(path!=='/api/internal/arena-beta-giveaway')return false;
+ const send=(status,data={ok:false})=>{json(res,status,data);return true;};
+ const key=env.AJINE_RESERVED_ARENA_CLAIM_BRIDGE_TOKEN;
+ const actual=Buffer.from(req.headers.authorization||''),expected=Buffer.from('Bearer '+key);
+ if(req.method!=='POST'||req.headers.origin||!key||key.length<32||
+    actual.length!==expected.length||!timingSafeEqual(actual,expected))return send(401);
+ if(env.AJINE_BETA_GIVEAWAY_CHECKOUT_ENABLED!=='true'||env.AJINE_AMOY_MINT_ENABLED!=='false'||
+    env.AJINE_RESERVED_ARENA_ENTRY_ENABLED!=='true'||!env.STRIPE_TEST_SECRET_KEY?.startsWith('sk_test_')||
+    !env.AJINE_CAMPAIGN_DATABASE_URL)return send(503);
+ let db;
+ try{
+  const {action,reservationId,ownerRef}=await readJson(req);
+  if(action==='ready')return send(200,{ok:true,sandbox:true,roomId,albumId});
+  if(!['checkout','complete'].includes(action)||typeof reservationId!=='string'||!uuid.test(reservationId)||
+     typeof ownerRef!=='string'||!/^user_[A-Za-z0-9]{1,123}$/.test(ownerRef))return send(400);
+  db=await openDb(env);
+  const input={reservationId,ownerRef,roomId,albumId};
+  if(action==='checkout')return send(200,{ok:true,sandbox:true,checkout:await checkout(db,input,{env})});
+  const r=await receipt(db,input,{env});
+  if(r.kind!=='free_acceptance'||r.verified!==true||r.ownerRef!==ownerRef||r.amountCents!==0||
+     r.paymentIntent!==null||r.roomId!==roomId||r.albumId!==albumId||r.reservationId!==reservationId)return send(409);
+  return send(200,{ok:true,sandbox:true,accepted:true,issued:false,reservationId,copyNumber:r.copyNumber});
+ }catch{return send(409);}
+ finally{if(db)await db.end().catch(()=>{});}
+}

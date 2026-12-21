@@ -1,3 +1,4 @@
+import {giveawayBridge} from './arenaGiveawayBridge.mjs';
 import {arenaReservedClaimBridge} from './arenaReservedClaimBridge.mjs';
 import {startReservedArenaDropWorker} from './arenaReservedDropWorker.mjs';
 import {arenaReservedEntryRoute} from './arenaReservedEntry.mjs';
@@ -123,6 +124,7 @@ createServer(async (req, res) => {
   }
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
+    if(await giveawayBridge(req,res,path,json,readJson))return;
     if(await arenaReservedClaimBridge(req,res,path,json,readJson))return;
     if(await arenaReservedEntryRoute(req,res,path,json,readJson))return;
     if(await arenaRoomReservationActionRoute(req,res,path,json,readJson))return;
