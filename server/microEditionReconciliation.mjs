@@ -11,12 +11,18 @@ const rules=[
  ['Milestone Numbers',n=>n%100===0],
  ['Quarter Century',n=>n%25===0],
  ['Double Luck',n=>n%100===77||n%100===88],
- ['Final Edition Copy',n=>n===20000]
+ ['Final Edition Copy',(n,_s,last)=>n===last]
 ];
-export function recognizedEditionOneCopies(){
+// Edition I numbering starts at 1; the declared size determines the range.
+export function supportsEditionOneRange(edition){
+ return edition?.edition_number===1&&edition.first_copy_number===1&&Number.isSafeInteger(edition.edition_quantity)&&edition.edition_quantity>0&&edition.last_copy_number===edition.edition_quantity;
+}
+export function recognizedEditionOneCopies(edition={edition_number:1,edition_quantity:20000,first_copy_number:1,last_copy_number:20000}){
+ if(!supportsEditionOneRange(edition))throw Error('MICRO_RECONCILE_UNSUPPORTED_EDITION');
+ const last=edition.last_copy_number;
  const rows=[];
- for(let n=1;n<=20000;n++){
-  const groups=rules.filter(([,matches])=>matches(n,String(n))).map(([group])=>group);
+ for(let n=1;n<=last;n++){
+  const groups=rules.filter(([,matches])=>matches(n,String(n),last)).map(([group])=>group);
   if(groups.length)rows.push({copyNumber:n,groups});
  }
  return rows;
@@ -75,8 +81,8 @@ export function foldMicroCopyLog(edition,copyLog){
  return occupied;
 }
 export function reconcileMicroEdition({edition,inventory,copyLog,previewQuantity=200,selection={mode:'common_sequential'}}={}){
- if(!edition||edition.edition_number!==1||edition.edition_quantity!==20000||edition.first_copy_number!==1||edition.last_copy_number!==20000)throw Error('MICRO_RECONCILE_UNSUPPORTED_EDITION');
- const rareCopies=recognizedEditionOneCopies();
+ if(!supportsEditionOneRange(edition))throw Error('MICRO_RECONCILE_UNSUPPORTED_EDITION');
+ const rareCopies=recognizedEditionOneCopies(edition),quantity=edition.edition_quantity;
  const rareSet=new Set(rareCopies.map(r=>r.copyNumber));
  const occupiedCopies=foldMicroCopyLog(edition,copyLog);
  const plan=planMicroCopySelection({edition,inventory,occupiedCopies,quantity:previewQuantity,selection,rarityInventory:{albumEdition:edition.id,complete:true,verified:true,rareCopies:rareCopies.map(r=>({copyNumber:r.copyNumber,rarity:'recognized_pattern'}))}});
@@ -86,9 +92,9 @@ export function reconcileMicroEdition({edition,inventory,copyLog,previewQuantity
  const reservedRecognized=reserved.filter(r=>rareSet.has(r.copyNumber)).length,reservedRegular=reserved.length-reservedRecognized;
  const heldRecognized=held.filter(r=>rareSet.has(r.copyNumber)).length,heldRegular=held.length-heldRecognized;
  const recognizedAvailable=rareCopies.length-issuedRare.length-reservedRecognized-heldRecognized;
- const regularAvailable=20000-rareCopies.length-issuedRegular-reservedRegular-heldRegular;
+ const regularAvailable=quantity-rareCopies.length-issuedRegular-reservedRegular-heldRegular;
  if(recognizedAvailable+regularAvailable!==inventory.available_copies)throw Error('MICRO_RECONCILE_AVAILABLE_MISMATCH');
- return {albumEdition:edition.id,editionQuantity:20000,recognizedTotal:rareCopies.length,recognizedPercentage:rareCopies.length/20000*100,regularTotal:20000-rareCopies.length,issuedTotal:issued.length,issuedRecognized:issuedRare.length,issuedRecognizedNumbers:issuedRare,issuedRegular,reservedRecognized,reservedRegular,reservedTotal:reserved.length,heldRecognized,heldRegular,heldTotal:held.length,recognizedAvailable,regularAvailable,availableTotal:inventory.available_copies,preview:plan,previewOnly:true,inventoryChanged:false,journalChanged:false,reservationAuthorized:false};
+ return {albumEdition:edition.id,editionQuantity:quantity,recognizedTotal:rareCopies.length,recognizedPercentage:rareCopies.length/quantity*100,regularTotal:quantity-rareCopies.length,issuedTotal:issued.length,issuedRecognized:issuedRare.length,issuedRecognizedNumbers:issuedRare,issuedRegular,reservedRecognized,reservedRegular,reservedTotal:reserved.length,heldRecognized,heldRegular,heldTotal:held.length,recognizedAvailable,regularAvailable,availableTotal:inventory.available_copies,preview:plan,previewOnly:true,inventoryChanged:false,journalChanged:false,reservationAuthorized:false};
 }
 
 export const reconciliationSql=`
