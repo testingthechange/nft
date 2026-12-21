@@ -53,3 +53,21 @@ test('reservation, expiration and re-reservation preserve append-only history an
  assert.throws(()=>reconcileMicroEdition({...input,copyLog:[...copyLog,reserve,claim,release]}),/INVALID_TRANSITION/);
  assert.throws(()=>reconcileMicroEdition({...input,copyLog:[...copyLog,release]}),/INVALID_TRANSITION/);
 });
+
+test('declared 2,500-copy edition obtains a bounded rarity map and ten eligible common copies',()=>{
+ const edition={id:3,edition_number:1,edition_quantity:2500,first_copy_number:1,last_copy_number:2500};
+ const inventory={album_edition:3,edition_quantity:2500,available_copies:2500,issued_copies:0,reserved_copies:0,held_copies:0};
+ const rare=recognizedEditionOneCopies(edition);
+ assert.equal(rare.at(-1).copyNumber,2500);
+ assert.ok(rare.at(-1).groups.includes('Final Edition Copy'));
+ assert.ok(rare.every(x=>x.copyNumber<=2500));
+ const p=reconcileMicroEdition({edition,inventory,copyLog:[],previewQuantity:10});
+ assert.equal(p.editionQuantity,2500);
+ assert.equal(p.regularAvailable+p.recognizedAvailable,2500);
+ assert.equal(p.preview.copyNumbers.length,10);
+ assert.ok(p.preview.copyNumbers.every(x=>x<=2500&&!rare.some(r=>r.copyNumber===x)));
+ assert.equal(p.inventoryChanged,false);
+ assert.throws(()=>recognizedEditionOneCopies({...edition,last_copy_number:2501}),/UNSUPPORTED_EDITION/);
+ const unusual=recognizedEditionOneCopies({...edition,edition_quantity:263,last_copy_number:263});
+ assert.ok(unusual.at(-1).groups.includes('Final Edition Copy'));
+});

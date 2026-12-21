@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {arenaRoomReservationPolicy,macroMatchesRoomSelection,planArenaRoomOfferLines,verifyArenaOfferLineReceipt} from './arenaRoomReservationPolicy.mjs';
 import {planReservedArenaDrop} from './arenaRoomDrop.mjs';
 import {planArenaInventoryMovement} from './arenaInventoryLifecycle.mjs';
-import {foldMicroCopyLog,recognizedEditionOneCopies} from './microEditionReconciliation.mjs';
+import {foldMicroCopyLog,recognizedEditionOneCopies,supportsEditionOneRange} from './microEditionReconciliation.mjs';
 import {planMicroCopySelection} from './microCopySelection.mjs';
 import {selectAvailableCollection1Candidate} from './macro/collection1AvailableSelector.mjs';
 import {recordCollection1MacroPrint} from './macro/collection1JournalWriter.mjs';
@@ -75,8 +75,8 @@ async function reserveCommon(db,room,asOf){
 async function reserveConfiguredPairs(db,room,asOf,settings){
  const policy=arenaRoomReservationPolicy({...settings,distributionType:room.distributionType,priceCents:room.priceCents});
  const {edition,b,occupied,logs}=await readMicro(db,room.albumEdition);
- if(edition.edition_number!==1||edition.edition_quantity!==20000||edition.first_copy_number!==1||edition.last_copy_number!==20000)throw Error('ARENA_PAIRED_EDITION_REQUIRED');
- const selections=planMicroCopySelection({edition,inventory:b,occupiedCopies:occupied,quantity:room.offerQuantity,selection:{mode:policy.microSelection},rarityInventory:{albumEdition:edition.id,complete:true,verified:true,rareCopies:recognizedEditionOneCopies().map(x=>({copyNumber:x.copyNumber,rarity:'recognized_pattern'}))}});
+ if(!supportsEditionOneRange(edition))throw Error('ARENA_PAIRED_EDITION_REQUIRED');
+ const selections=planMicroCopySelection({edition,inventory:b,occupiedCopies:occupied,quantity:room.offerQuantity,selection:{mode:policy.microSelection},rarityInventory:{albumEdition:edition.id,complete:true,verified:true,rareCopies:recognizedEditionOneCopies(edition).map(x=>({copyNumber:x.copyNumber,rarity:'recognized_pattern'}))}});
  const before=await macroBalances(db),units=[];
  // Select and write each under the same lock. Subsequent selections exclude this
  // transaction's own reservations. A failed candidate rolls back the entire room.
@@ -252,8 +252,8 @@ export async function dryRunReservedArenaDrop(db,{editionId=2,pairedMigration,dr
 
 
 const isRoomId=id=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id??'');
-function roomReceipt(units){
- const patterns=new Map(recognizedEditionOneCopies().map(x=>[x.copyNumber,x.groups]));
+function roomReceipt(units,edition){
+ const patterns=new Map(recognizedEditionOneCopies(edition).map(x=>[x.copyNumber,x.groups]));
  return units.map(u=>({reservationId:u.reservationId,...(u.offerLine?{offerLine:u.offerLine}:{}),microCopyNumber:u.copyNumber,microRarity:patterns.has(u.copyNumber)?'Rare':'Common',microPatterns:patterns.get(u.copyNumber)??[],macroSerial:u.macroSerial,macroRarity:u.macroRarity,macroRelease:u.macroRelease,macroCharacter:u.macroCharacter})).sort((a,b)=>a.microCopyNumber-b.microCopyNumber);
 }
 function receiptMatches(receipt,actual){
@@ -290,7 +290,7 @@ async function reserveRoomDraft(db,roomId){
   const allocated=await reserveConfiguredPairs(db,{...room,offerQuantity:line.quantity},now.toISOString(),line);
   units.push(...allocated.map(u=>({...u,offerLine:line.line})));
  }
- const pairs=roomReceipt(units);
+ const pairs=roomReceipt(units,initial.edition);
  if(!verifyArenaOfferLineReceipt(lines,pairs))throw Error('ARENA_OFFER_LINE_RECEIPT_CONFLICT');
  const current=await readMicro(db,r.album_edition),macro=await macroBalances(db);
  if(current.b.available_copies!==initial.b.available_copies-r.offer_quantity)throw Error('ARENA_OFFER_TOTAL_CONFLICT');
