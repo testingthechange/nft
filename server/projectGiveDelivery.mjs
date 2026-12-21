@@ -3,6 +3,7 @@ export async function readGiftEdition(db,r){
  FROM ajine_private.arena_paired_reservations p
  JOIN ajine_private.arena_reserved_room_terms t ON t.room_id=p.room_id AND t.album_edition=p.album_edition
  JOIN public."Arena_Rooms" room ON room.id=t.room_id
+ JOIN ajine_private.arena_reserved_drop_runs d ON d.room_id=p.room_id
  JOIN ajine_private.arena_reserved_drop_awards w ON (w.room_id,w.reservation_id)=(p.room_id,p.id)
  JOIN ajine_private.arena_reserved_room_entries n ON (n.room_id,n.id)=(w.room_id,w.entry_id)
  JOIN public."Edition_Micro" e ON e.id=p.album_edition
@@ -11,7 +12,7 @@ export async function readGiftEdition(db,r){
  AND t.distribution_type='giveaway' AND t.price_cents=0 AND t.entry_capacity=t.offer_quantity
  AND room.distribution_type='giveaway' AND room.price_cents=0 AND room.reservation_request->>'status'='succeeded'
  AND ((p.state='reserved' AND room.state='claim_open') OR p.state='issued')
- AND $6::timestamptz>=t.drop_at AND $6::timestamptz<t.claim_deadline`,
+ AND $6::timestamptz>=d.dropped_at AND $6::timestamptz<t.claim_deadline`,
  [r.reservationId,r.roomId,r.copyNumber,r.albumId,r.ownerRef,r.acceptedAt]);
  if(rows.length!==1||!rows[0].manifest_id)throw Error('GIFT_EDITION_CONFLICT');
  const e=rows[0];

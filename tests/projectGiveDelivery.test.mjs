@@ -9,7 +9,8 @@ const db={query:async q=>{
  let row;
  if(q.includes('current_database'))row={name:'ajine_nft_postgres'};
  else if(q.includes('Arena_Rooms'))row={id:roomId,distribution_type:'giveaway',price_cents:0,reservation_request:{status:'succeeded'},state:'closed'};
- else if(q.includes('arena_reserved_room_terms'))row={album_edition:5,distribution_type:'giveaway',price_cents:0,drop_at:'2026-12-20T11:00:00Z',claim_deadline:'2026-12-20T13:00:00Z'};
+ else if(q.includes('arena_reserved_drop_runs'))row={dropped_at:'2026-12-20T11:00:00Z'};
+ else if(q.includes('arena_reserved_room_terms'))row={album_edition:5,distribution_type:'giveaway',price_cents:0,drop_at:'2026-12-20T12:30:00Z',claim_deadline:'2026-12-20T13:00:00Z'};
  else if(q.includes('arena_reserved_giveaway_checkout'))row={verified_at:payment.acceptedAt,expires_at:Date.parse('2026-12-20T12:59:00Z')/1000,registration_id:'42',issued_at:payment.acceptedAt,room_id:roomId,album_id:payment.albumId,owner_ref:payment.ownerRef,copy_number:51,price_cents:0,stripe_session_id:payment.sessionId};
  else if(q.includes('arena_paired_reservations'))row={id:reservationId,owner_ref:payment.ownerRef,copy_number:51,album_edition:5,state:'issued',rarity_tier:'Common'};
  else if(q.includes('clock_timestamp'))row={now:new Date()};

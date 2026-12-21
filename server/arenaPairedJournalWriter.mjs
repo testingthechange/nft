@@ -418,6 +418,7 @@ async function issueVerifiedAward(db,{payment,registration},gift){
  JOIN ajine_private.arena_reserved_drop_awards w ON (w.room_id,w.reservation_id)=(p.room_id,p.id)
  JOIN ajine_private.arena_reserved_room_entries n ON (n.room_id,n.id)=(w.room_id,w.entry_id)
  WHERE p.id=$1 AND p.room_id=$2 FOR UPDATE OF p`,[p.reservationId,p.roomId]);
+ const opened=gift?(await one(db,'SELECT dropped_at FROM ajine_private.arena_reserved_drop_runs WHERE room_id=$1',[p.roomId])).dropped_at:t.drop_at;
  const paid=new Date(gift?p.acceptedAt:p.paidAt),paidMs=paid.getTime(),deadline=new Date(t.claim_deadline).getTime();
  const at=new Date((await one(db,'SELECT clock_timestamp() AS now')).now);
  if(h.room_id!==p.roomId||h.owner_ref!==p.ownerRef||h.album_id!==p.albumId||h.copy_number!==p.copyNumber||
@@ -425,7 +426,7 @@ async function issueVerifiedAward(db,{payment,registration},gift){
  root.copy_number!==p.copyNumber||root.album_edition!==t.album_edition||g.microEdition?.editionId!==t.album_edition||
  (gift?(t.distribution_type!=='giveaway'||!h.verified_at||new Date(h.verified_at).getTime()!==paidMs||root.rarity_tier!=='Common'):t.distribution_type!=='purchase_offer')||r.distribution_type!==t.distribution_type||r.price_cents!==t.price_cents||
  t.price_cents!==p.amountCents||(!gift&&t.price_cents<=0)||r.reservation_request?.status!=='succeeded'||
- !Number.isFinite(paidMs)||paidMs<new Date(t.drop_at).getTime()||paidMs>=deadline||paidMs>=h.expires_at*1000)
+ !Number.isFinite(paidMs)||!Number.isFinite(new Date(opened).getTime())||paidMs<new Date(opened).getTime()||paidMs>=deadline||paidMs>=h.expires_at*1000)
  throw Error('ARENA_CLAIM_SEALED_TERMS_CONFLICT');
  const registrationId=String(g.registrationId);
  if(h.issued_at){
