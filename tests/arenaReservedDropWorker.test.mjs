@@ -23,7 +23,7 @@ test('due query excludes draft, upcoming, expired and incomplete rooms',async()=
  assert.deepEqual(await readDueReservedRooms(db),['room1','room2']);
  const [q,p]=db.queries[0];
  for(const x of ["r.state='entry_open'","reservation_request->>'status'='succeeded'",'t.drop_at<=','t.claim_deadline>','statement_timestamp()'])assert.ok(q.includes(x));
- assert.deepEqual(p,[null,null]);
+ assert.deepEqual(p,[null,null,false]);
 });
 test('worker dispatches existing authority and reports failed room without blocking others',async()=>{
  const db=fixture(),calls=[];
@@ -42,4 +42,12 @@ test('another worker and wrong database are blocked before drop',async()=>{
  const runDrop=()=>assert.fail('must not execute');
  assert.equal((await processDueReservedRooms(fixture({locked:false}),{runDrop})).busy,true);
  await assert.rejects(processDueReservedRooms(fixture({name:'wrong'}),{runDrop}),/NFT_DB_MISMATCH/);
+});
+
+test('opt-in full giveaway candidate uses equal free offers and capacity; passes flag to locked drop',async()=>{
+ const db=fixture({due:['room1']}),calls=[];
+ const result=await processDueReservedRooms(db,{fullGiveaway:true,runDrop:async(_,{roomId,fullGiveaway})=>{calls.push([roomId,fullGiveaway]);return {winners:10,released:0,replayed:false,newInventorySelections:0};}});
+ const [q,p]=db.queries.find(([sql])=>sql.includes('SELECT r.id'));
+ assert.match(q,/t.entry_capacity=t.offer_quantity/);assert.match(q,/count\(\*\).*arena_reserved_room_entries/);assert.equal(p[2],true);
+ assert.deepEqual(calls,[['room1',true]]);assert.equal(result.processed[0].winners,10);
 });
