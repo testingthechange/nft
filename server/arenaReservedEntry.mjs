@@ -47,9 +47,14 @@ export async function openReservedRoom(db,id){
   return {roomId:id,state:'entry_open',inventoryChanged:false,purchaseAuthorized:false};
  });
 }
-export async function enterReservedRoom(db,id,userId,{enter=false,seatNumber}={}){
+export async function enterReservedRoom(db,id,userId,{enter=false,seatNumber,seatNumbers}={}){
  if(!uuid.test(id??'')||!owner.test(userId??'')||userId.length>128)throw fail('INVALID_ENTRY',400);
  if(seatNumber!==undefined&&(!Number.isSafeInteger(seatNumber)||seatNumber<1))throw fail('INVALID_SEAT',400);
+ const batch=seatNumbers!==undefined;
+ if(batch&&(!enter||seatNumber!==undefined||!Array.isArray(seatNumbers)||!seatNumbers.length||
+    seatNumbers.length>(id===projectRoom?5:1)||new Set(seatNumbers).size!==seatNumbers.length||
+    seatNumbers.some(n=>!Number.isSafeInteger(n)||n<1)))throw fail('INVALID_SEAT',400);
+ if(batch)seatNumber=seatNumbers[0];
  return tx(db,async()=>{
   // Acquire the room lock before the occupancy snapshot so concurrent reservations
   // see committed seats, not a projection evaluated before waiting for the lock.
@@ -65,13 +70,20 @@ export async function enterReservedRoom(db,id,userId,{enter=false,seatNumber}={}
   }
   const existing=await rows(db,"SELECT id,entered_at,(to_jsonb(en)->>'seat_number')::int AS seat_number FROM ajine_private.arena_reserved_room_entries en WHERE room_id=$1 AND owner_ref=$2",[id,userId]);
   const seats=existing.map(e=>e.seat_number).sort((a,b)=>a-b);
+  if(batch){
+   if(!room.seatSelectionReady)throw fail('SEATS_UNAVAILABLE',503);
+   if(seatNumbers.some(n=>n>room.entryCapacity))throw fail('INVALID_SEAT',400);
+   const already=seatNumbers.filter(n=>seats.includes(n));
+   if(already.length&&already.length!==seatNumbers.length)throw fail('SELECTION_CHANGED');
+   if(!multi&&existing.length&&!already.length)throw fail('SEAT_LIMIT');
+  }
   if(multi){
    const prior=existing.find(e=>e.seat_number===seatNumber);
    if(!enter||prior||seatNumber===undefined&&existing.length){
     const selected=prior??existing[0];
     return {entered:!!selected,entryId:selected?.id,seatNumber:selected?.seat_number??null,seatNumbers:seats,seatLimit:5,replayed:!!selected,room};
    }
-   if(seats.length>=5)throw fail('SEAT_LIMIT');
+   if(seats.length+(batch?seatNumbers.length:1)>5)throw fail('SEAT_LIMIT');
    if(seatNumber===undefined)throw fail('INVALID_SEAT',400);
   }
   if(!multi&&existing.length)return {entered:true,entryId:existing[0].id,seatNumber:existing[0].seat_number??null,replayed:true,room};
@@ -89,9 +101,17 @@ export async function enterReservedRoom(db,id,userId,{enter=false,seatNumber}={}
   if(seat>r.entry_capacity)throw fail('INVALID_SEAT',400);
   if(occupied.has(seat))throw fail('SEAT_TAKEN');
   if(multi){
-   const e=await one(db,'INSERT INTO ajine_private.arena_reserved_room_entries(room_id,id,owner_ref,entered_at,seat_number,owner_slot) VALUES($1,$2,$3,clock_timestamp(),$4,$5) RETURNING id,seat_number',[id,randomUUID(),userId,seat,seats.length+1]);
-   return {entered:true,entryId:e.id,seatNumber:seat,seatNumbers:[...seats,seat].sort((a,b)=>a-b),seatLimit:5,replayed:false,
-    room:publicRoom({...r,entered:r.entered+1,occupied_seats:[...occupied,seat].sort((a,b)=>a-b)})};
+   // Check every seat under the same room lock before writing any of them.
+   const requested=batch?seatNumbers:[seat];
+   if(requested.some(n=>occupied.has(n)))throw fail('SEAT_TAKEN');
+   const added=[];
+   for(const n of requested){
+    const entry=await one(db,'INSERT INTO ajine_private.arena_reserved_room_entries(room_id,id,owner_ref,entered_at,seat_number,owner_slot) VALUES($1,$2,$3,clock_timestamp(),$4,$5) RETURNING id,seat_number',[id,randomUUID(),userId,n,seats.length+added.length+1]);
+    if(entry.seat_number!==n)throw fail('SELECTION_CHANGED');
+    added.push(entry);
+   }
+   return {entered:true,entryId:added[0].id,seatNumber:seat,seatNumbers:[...seats,...requested].sort((a,b)=>a-b),seatLimit:5,replayed:false,
+    room:publicRoom({...r,entered:r.entered+added.length,occupied_seats:[...occupied,...requested].sort((a,b)=>a-b)})};
   }
   const e=await one(db,'INSERT INTO ajine_private.arena_reserved_room_entries(room_id,id,owner_ref,entered_at,seat_number) VALUES($1,$2,$3,clock_timestamp(),$4) RETURNING id,seat_number',[id,randomUUID(),userId,seat]);
   return {entered:true,entryId:e.id,seatNumber:e.seat_number,replayed:false,room:publicRoom({...r,entered:r.entered+1,occupied_seats:[...occupied,seat].sort((a,b)=>a-b)})};
@@ -124,7 +144,8 @@ export async function readReservedArenaInbox(db,userId){
 }
 async function connect(env){const {default:pg}=await import('pg');const db=new pg.Client({connectionString:env.AJINE_CAMPAIGN_DATABASE_URL,connectionTimeoutMillis:5000,statement_timeout:15000});await db.connect();return db;}
 export async function arenaReservedEntryRoute(req,res,path,json,readJson,{env=process.env,openDb=connect,verify=verifyClerkRegistrationIdentity}={}){
- if(path!==base&&path!==base+'/entry'&&path!==base+'/inbox'&&path!==admin)return false;
+ const confirm=path===base+'/confirm';
+ if(!confirm&&path!==base&&path!==base+'/entry'&&path!==base+'/inbox'&&path!==admin)return false;
  const isAdmin=path===admin;
  if(!isAdmin){if(req.headers.origin&&req.headers.origin!==origin){json(res,403,{ok:false});return true;}
  res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');
@@ -150,10 +171,10 @@ export async function arenaReservedEntryRoute(req,res,path,json,readJson,{env=pr
    db=await openDb(env);json(res,200,{ok:true,...await readReservedArenaInbox(db,identity.userId)});return true;
   }
   const body=req.method==='POST'?await readJson(req):null;
+  if(confirm&&(req.method!=='POST'||!Array.isArray(body?.seatNumbers)||body.seatNumber!==undefined))throw fail('INVALID_SEAT',400);
   const id=req.method==='POST'?body?.roomId:new URL(req.url,'http://localhost').searchParams.get('roomId');
-  db=await openDb(env);json(res,200,{ok:true,...await enterReservedRoom(db,id,identity.userId,{enter:req.method==='POST',seatNumber:body?.seatNumber}),purchaseAuthorized:false});
+  db=await openDb(env);json(res,200,{ok:true,...await enterReservedRoom(db,id,identity.userId,{enter:req.method==='POST',seatNumber:body?.seatNumber,seatNumbers:confirm?body.seatNumbers:undefined}),purchaseAuthorized:false});
  }catch(e){const safe=/^[A-Z_]{3,60}$/.test(e.message)?e.message:'ARENA_ENTRY_UNAVAILABLE';json(res,e.http??503,{ok:false,error:safe});}
  finally{if(db)await db.end().catch(()=>{});}
  return true;
 }
-
