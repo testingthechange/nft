@@ -64,6 +64,11 @@ export async function giveawayBridge(req,res,path,json,readJson,{
    return send(200,{ok:true,sandbox:true,claim});
   }
   return send(200,{ok:true,sandbox:true,accepted:true,issued:false,reservationId,copyNumber:r.copyNumber});
- }catch{return send(409);}
+ }catch(error){
+  // Only fixed internal codes, never Stripe data, identifiers or raw errors.
+  const code=error?.message;
+  console.warn('PROJECT_GIVE_BRIDGE_HELD',typeof code==='string'&&/^(?:ARENA_GIVEAWAY_|GIFT_)[A-Z0-9_]{1,60}$/.test(code)?code:'INTERNAL');
+  return send(409);
+ }
  finally{if(db)await db.end().catch(()=>{});}
 }

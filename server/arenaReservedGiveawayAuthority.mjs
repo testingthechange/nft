@@ -30,7 +30,7 @@ export async function prepareGiveawayCheckout(db,input,{env=process.env}={}){
 }
 export async function createGiveawayCheckout(db,input,{env=process.env,request=requestGiveawayStripe}={}){
  const h=await prepareGiveawayCheckout(db,input,{env}),i=id(h);const session=await request(i,{env,session:h.stripe_session_id??undefined});
- const completed=session.status==='complete'&&session.payment_status==='no_payment_required';const verified=verifyGiveawayCheckout(session,i,{completed,expectedSessionId:h.stripe_session_id??undefined});
+ const completed=session.status==='complete';const verified=verifyGiveawayCheckout(session,i,{completed,expectedSessionId:h.stripe_session_id??undefined});
  await tx(db,async()=>{const saved=await one(db,`UPDATE ajine_private.arena_reserved_giveaway_checkout SET stripe_session_id=$2 WHERE reservation_id=$1 AND owner_ref=$3 AND issued_at IS NULL AND (stripe_session_id IS NULL OR stripe_session_id=$2) RETURNING stripe_session_id`,[i.reservationId,verified.sessionId,i.ownerRef]);if(saved.stripe_session_id!==verified.sessionId)throw Error('ARENA_GIVEAWAY_SESSION_CONFLICT');});
  return {reservationId:i.reservationId,copyNumber:i.copyNumber,priceCents:0,completed,sessionId:verified.sessionId,...(!completed?{url:verified.url}:{})};
 }

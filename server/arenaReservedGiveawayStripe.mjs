@@ -14,7 +14,10 @@ export function buildGiveawayCheckout(i,{now=Math.floor(Date.now()/1000)}={}){
 export function verifyGiveawayCheckout(s,i,{completed=false,expectedSessionId}={}){
  if(!valid(i)||!sessionId.test(s?.id??'')||(expectedSessionId&&s.id!==expectedSessionId)||s.livemode!==false||s.mode!=='payment'||s.currency!=='usd'||s.amount_total!==0||s.amount_subtotal!==0||s.expires_at!==i.expiresAt||s.payment_intent!=null||s.setup_intent!=null||Object.entries(metadata(i)).some(([k,v])=>s.metadata?.[k]!==v))throw Error('ARENA_GIVEAWAY_STRIPE_MISMATCH');
  if(!completed){const url=new URL(s.url??'https://invalid.example');if(s.status!=='open'||!['unpaid','no_payment_required'].includes(s.payment_status)||url.origin!=='https://checkout.stripe.com'||url.username||url.password)throw Error('ARENA_GIVEAWAY_CHECKOUT_NOT_OPEN');return {sessionId:s.id,url:url.href};}
- if(s.status!=='complete'||s.payment_status!=='no_payment_required')throw Error('ARENA_GIVEAWAY_NOT_COMPLETED');
+ // A completed, previously bound zero-dollar session can report "paid".
+ // Require explicit absence of both intents, in addition to the checks above.
+ const settledFree=s.payment_status==='paid'&&expectedSessionId===s.id&&s.payment_intent===null&&s.setup_intent===null;
+ if(s.status!=='complete'||(s.payment_status!=='no_payment_required'&&!settledFree))throw Error('ARENA_GIVEAWAY_NOT_COMPLETED');
  return {verified:true,kind:'free_acceptance',sessionId:s.id,amountCents:0,reservationId:i.reservationId,roomId:i.roomId,ownerRef:i.ownerRef,albumId:i.albumId,copyNumber:i.copyNumber,paymentIntent:null};
 }
 export async function requestGiveawayStripe(i,{env=process.env,fetcher=fetch,session}={}){
