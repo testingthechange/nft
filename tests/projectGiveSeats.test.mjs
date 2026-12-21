@@ -52,3 +52,47 @@ test('five per member fill one room and produce ten separate awards and two five
  input.entries[0].ownerRef=input.entries[1].ownerRef;
  assert.throws(()=>planReservedArenaDrop(input),/ENTRIES_INVALID/);
 });
+
+test('one confirmation saves five numbered seats and a retry repeats no inserts',async()=>{
+ const {db,entries}=fixture();
+ const confirm=seatNumbers=>enterReservedRoom(db,id,members[0],{enter:true,seatNumbers});
+ for(const seats of [[],[1,1],[0],[1,2,3,4,5,6],[1,11],['2'],null])await assert.rejects(confirm(seats),/INVALID_SEAT/);
+ assert.equal(entries.length,0);
+ const result=await confirm([9,3,1,5,7]);
+ assert.deepEqual(result.seatNumbers,[1,3,5,7,9]);
+ assert.equal(result.room.entered,5);
+ assert.equal((await confirm([9,3,1,5,7])).replayed,true);
+ await assert.rejects(confirm([2]),/SEAT_LIMIT/);
+ assert.equal(entries.length,5);
+});
+test('conflicting seat blocks the whole selection and preserves confirmed seats',async()=>{
+ const {db,entries,reserve}=fixture();
+ await reserve(members[0],1);
+ await reserve(members[1],9);
+ const confirm=seatNumbers=>enterReservedRoom(db,id,members[0],{enter:true,seatNumbers});
+ await assert.rejects(confirm([3,9]),/SEAT_TAKEN/);
+ await assert.rejects(confirm([1,4]),/SELECTION_CHANGED/);
+ await assert.rejects(confirm([2,3,4,5,6]),/SEAT_LIMIT/);
+ assert.equal(entries.length,2);
+ assert.deepEqual((await confirm([2,3,4,5])).seatNumbers,[1,2,3,4,5]);
+});
+
+test('confirm endpoint accepts an authenticated batch and never auto-assigns a missing selection',async()=>{
+ const {arenaReservedEntryRoute}=await import('../server/arenaReservedEntry.mjs');
+ const {db,entries}=fixture();
+ db.end=async()=>{};
+ const path='/api/arena/reserved-rooms/confirm';
+ async function post(body){
+  let result;
+  await arenaReservedEntryRoute({method:'POST',headers:{}},{setHeader(){}},path,(_,status,data)=>result={status,data},async()=>({roomId:id,...body}),
+   {env:{AJINE_RESERVED_ARENA_ENTRY_ENABLED:'true',AJINE_CAMPAIGN_DATABASE_URL:'fixture'},verify:async()=>({verified:true,userId:members[0]}),openDb:async()=>db});
+  return result;
+ }
+ assert.equal((await post({})).status,400);
+ assert.equal((await post({seatNumber:1,seatNumbers:[1]})).status,400);
+ assert.equal(entries.length,0);
+ const result=await post({seatNumbers:[5,3],userId:members[1]});
+ assert.equal(result.status,200);
+ assert.deepEqual(result.data.seatNumbers,[3,5]);
+ assert.ok(entries.every(e=>e.owner_ref===members[0]));
+});
