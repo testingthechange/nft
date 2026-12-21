@@ -1,3 +1,4 @@
+import {isFiveSeatTest,validSeatOwners} from './projectGiveSeats.mjs';
 import {randomInt} from 'node:crypto';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const positive=n=>Number.isSafeInteger(n)&&n>0;
@@ -15,8 +16,8 @@ export function planReservedArenaDrop({room,units,entries,asOf,random=randomInt,
   (room.distributionType==='giveaway'?room.priceCents!==0:room.priceCents===0))throw Error('ARENA_DROP_ROOM_INVALID');
  if(!Array.isArray(units)||units.length!==room.offerQuantity||units.some(u=>!uuid.test(u?.reservationId??'')||u.roomId!==room.id||u.albumEdition!==room.albumEdition||!positive(u.copyNumber)||typeof u.macroSerial!=='string'||!u.macroSerial.trim()||u.microState!=='reserved'||u.macroState!=='reserved')||
   !['reservationId','copyNumber','macroSerial'].every(k=>unique(units,k)))throw Error('ARENA_DROP_RESERVED_PAIRS_INVALID');
- if(!Array.isArray(entries)||entries.length>room.entryCapacity||entries.some(e=>!uuid.test(e?.entryId??'')||e.roomId!==room.id||!owner(e.ownerRef)||!date(e.enteredAt)||Date.parse(e.enteredAt)>Date.parse(asOf)||Date.parse(e.enteredAt)>=Date.parse(room.dropAt))||!['entryId','ownerRef'].every(k=>unique(entries,k)))throw Error('ARENA_DROP_ENTRIES_INVALID');
- if(fillMode&&entries.length!==room.entryCapacity)throw Error('ARENA_GIVEAWAY_NOT_FULL');
+ if(!Array.isArray(entries)||entries.length>room.entryCapacity||entries.some(e=>!uuid.test(e?.entryId??'')||e.roomId!==room.id||!owner(e.ownerRef)||!date(e.enteredAt)||Date.parse(e.enteredAt)>Date.parse(asOf)||Date.parse(e.enteredAt)>=Date.parse(room.dropAt))||!unique(entries,'entryId')||!validSeatOwners(entries,room))throw Error('ARENA_DROP_ENTRIES_INVALID');
+ if((fillMode||isFiveSeatTest(room))&&entries.length!==room.entryCapacity)throw Error('ARENA_GIVEAWAY_NOT_FULL');
  // Use published offer order: ascending Micro number. Randomize entrants,
  // not the merchandise. With fewer entrants, the unused suffix is returned.
  const ordered=units.slice().sort((a,b)=>a.copyNumber-b.copyNumber);
