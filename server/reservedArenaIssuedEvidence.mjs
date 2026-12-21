@@ -4,16 +4,22 @@ const one=async(db,sql,args)=>{const {rows}=await db.query(sql,args);if(rows.len
 const lines=(rows,account,other)=>rows.length===2&&rows.some(x=>x.account===account&&Number(x.debit_units)===1&&Number(x.credit_units)===0)&&rows.some(x=>x.account===other&&Number(x.debit_units)===0&&Number(x.credit_units)===1);
 export async function readReservedArenaIssued(db,e){
  const s=e?.microEdition, id=s?.arenaReservedClaimId,n=Number(/^COPY-BETA-([1-9][0-9]*)$/.exec(e?.copyNumber??'')?.[1]);
+ const gift=e?.albumId==='ALBUM-BETA-share_899098'&&e.pricePaidCents===0&&e.purchaseTransactionId==='GIVEAWAY-'+id;
  if(e?.verified!==true||e.source!=='commercial-postgres-readback'||e.registrationVerified!==true||e.paymentRecordMatched!==true||e.ownershipVerified!==true||
- !uuid.test(id??'')||!Number.isSafeInteger(n)||!/^cs_test_/.test(e.orderNumber??'')||!/^pi_/.test(e.purchaseTransactionId??'')||e.arena)throw Error('RESERVED_ARTWORK_EVIDENCE_REQUIRED');
+ !uuid.test(id??'')||!Number.isSafeInteger(n)||!/^cs_test_/.test(e.orderNumber??'')||(!gift&&!/^pi_/.test(e.purchaseTransactionId??''))||e.arena)throw Error('RESERVED_ARTWORK_EVIDENCE_REQUIRED');
+ const checkout=gift?'arena_reserved_giveaway_checkout':'arena_reserved_claim_checkout';
+ const transaction=gift?"'GIVEAWAY-'||h.reservation_id::text":'h.payment_intent';
+ const verifiedGift=gift?` AND h.room_id='f5f046fe-8903-4549-8930-ce1543032c37'
+  AND h.verified_at IS NOT NULL AND h.verified_at<=h.issued_at AND h.price_cents=0
+  AND r.distribution_type='giveaway' AND r.price_cents=0 AND a.album_id=h.album_id`:'';
  const p=await one(db,`SELECT h.room_id,p.album_edition,p.copy_number,p.root_serial,p.release_code,p.character_code,p.rarity_tier,p.state,
-  h.album_id,h.owner_ref,h.price_cents,h.stripe_session_id,h.payment_intent,h.registration_id,h.issued_at,r.reserved_pairs,
+  h.album_id,h.owner_ref,h.price_cents,h.stripe_session_id,${transaction} AS transaction_ref,h.registration_id,h.issued_at,r.reserved_pairs,
   a.manifest_id,a.release_type,x.edition_number,x.edition_quantity,x.first_copy_number,x.last_copy_number,x.backside_color
-  FROM ajine_private.arena_reserved_claim_checkout h JOIN ajine_private.arena_paired_reservations p ON (p.id,p.room_id)=(h.reservation_id,h.room_id)
+  FROM ajine_private.${checkout} h JOIN ajine_private.arena_paired_reservations p ON (p.id,p.room_id)=(h.reservation_id,h.room_id)
   JOIN public."Arena_Rooms" r ON r.id=p.room_id JOIN public."Edition_Micro" x ON x.id=p.album_edition
-  JOIN public."AJINE_Album_Campaigns" a ON a.id=x.album_campaign WHERE h.reservation_id=$1 AND h.issued_at IS NOT NULL AND p.state='issued'`,[id]);
+  JOIN public."AJINE_Album_Campaigns" a ON a.id=x.album_campaign WHERE h.reservation_id=$1 AND h.issued_at IS NOT NULL AND p.state='issued'${verifiedGift}`,[id]);
  if(p.album_edition!==s.editionId||p.copy_number!==n||p.album_id!==e.albumId||p.owner_ref!==e.registeredOwnerId||
- p.price_cents!==e.pricePaidCents||p.stripe_session_id!==e.orderNumber||p.payment_intent!==e.purchaseTransactionId||String(p.registration_id)!==String(e.registrationId)||
+ p.price_cents!==e.pricePaidCents||p.stripe_session_id!==e.orderNumber||p.transaction_ref!==e.purchaseTransactionId||String(p.registration_id)!==String(e.registrationId)||
  p.release_type!=='arena'||p.edition_number!==s.editionNumber||p.edition_quantity!==s.quantity||p.first_copy_number!==s.firstCopy||p.last_copy_number!==s.lastCopy||p.backside_color!==s.backsideColor)throw Error('RESERVED_ARTWORK_ISSUANCE_MISMATCH');
  const matches=p.reserved_pairs?.filter(x=>x.reservationId===id)??[];
  if(matches.length!==1||matches[0].microCopyNumber!==n||matches[0].macroSerial!==p.root_serial||matches[0].macroRarity!==p.rarity_tier||matches[0].macroCharacter!==p.character_code||matches[0].macroRelease!==p.release_code)throw Error('RESERVED_ARTWORK_PAIR_MISMATCH');
