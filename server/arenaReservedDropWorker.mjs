@@ -3,16 +3,16 @@ import {runReservedArenaDrop} from './arenaPairedJournalWriter.mjs';
 const enabled=env=>env.AJINE_RESERVED_ARENA_DROP_ENABLED==='true'&&env.AJINE_RESERVED_ARENA_ENTRY_ENABLED==='true'&&!!env.AJINE_CAMPAIGN_DATABASE_URL;
 const safe=e=>/^ARENA_[A-Z0-9_]{3,80}$/.test(e?.message??'')?e.message:'ARENA_DROP_WORKER_FAILED';
 import {readDueReservedRooms} from './arenaReservedDropDue.mjs';
-export async function processDueReservedRooms(db,{runDrop=runReservedArenaDrop,onError=()=>{}}={}){
+export async function processDueReservedRooms(db,{runDrop=runReservedArenaDrop,onError=()=>{},fullGiveaway=false}={}){
  if((await db.query('SELECT current_database() AS name')).rows[0]?.name!=='ajine_nft_postgres')throw Error('NFT_DB_MISMATCH');
  const {rows}=await db.query("SELECT pg_try_advisory_lock(hashtext('arena-reserved-drop-worker')) AS locked");
  if(!rows[0]?.locked)return {busy:true,processed:[]};
  try{
-  const due=await readDueReservedRooms(db);
+  const due=await readDueReservedRooms(db,{fullGiveaway});
   const processed=[],failed=[];
   for(const roomId of due){
    try{
-    const r=await runDrop(db,{roomId});
+    const r=await runDrop(db,{roomId,fullGiveaway});
     processed.push({roomId,winners:r.winners,released:r.released,replayed:r.replayed,newInventorySelections:r.newInventorySelections});
    }catch(e){failed.push({roomId,error:safe(e)});onError(roomId,safe(e));}
   }
@@ -35,7 +35,7 @@ export function startReservedArenaDropWorker({env=process.env,openDb=connect,pro
   busy=true;let db;
   try{
    db=await openDb(env);
-   const r=await processDue(db);
+   const r=await processDue(db,{fullGiveaway:env.AJINE_BETA_GIVEAWAY_FULL_DROP_ENABLED==='true'});
    for(const p of r.processed??[])if(!p.replayed)console.info('ARENA_RESERVED_DROP_COMPLETE',JSON.stringify(p));
    const warning=JSON.stringify({failed:r.failed??[],expiredHeld:r.expiredHeld??0});
    if(warning!==lastWarning&&((r.failed?.length??0)>0||r.expiredHeld>0))console.warn('ARENA_RESERVED_DROP_HELD',warning);

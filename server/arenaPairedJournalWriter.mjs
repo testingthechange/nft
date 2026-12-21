@@ -160,7 +160,7 @@ export async function dryRunPairedArenaJournal(db,{editionId=2,quantity=2,migrat
 // Caller owns the transaction. All new rooms first lock the same Macro and
 // Micro authorities as the reservation writer. Drop NEVER calls reserveCommon,
 // selects a Macro candidate, prints, or changes the pairs awarded to winners.
-async function dropReservedRoom(db,roomId,{asOf,random}={}){
+async function dropReservedRoom(db,roomId,{asOf,random,fullGiveaway=false}={}){
  await db.query("SELECT pg_advisory_xact_lock(hashtext('collection1-macro-print'))");
  const r=await one(db,'SELECT * FROM public."Arena_Rooms" WHERE id=$1 FOR UPDATE',[roomId]);
  const t=await one(db,'SELECT * FROM ajine_private.arena_reserved_room_terms WHERE room_id=$1 FOR UPDATE',[roomId]);
@@ -185,7 +185,7 @@ async function dropReservedRoom(db,roomId,{asOf,random}={}){
  const units=rows.map(x=>({reservationId:x.id,roomId:x.room_id,albumEdition:x.album_edition,copyNumber:x.copy_number,macroSerial:x.root_serial,microState:x.state,macroState:x.state}));
  if(units.some(u=>!current.occupied.some(x=>x.copyNumber===u.copyNumber&&x.state==='reserved')))throw Error('ARENA_DROP_MICRO_RESERVATION_MISSING');
  const entrants=(await read(db,'SELECT id,room_id,owner_ref,entered_at FROM ajine_private.arena_reserved_room_entries WHERE room_id=$1',[roomId])).map(x=>({entryId:x.id,roomId:x.room_id,ownerRef:x.owner_ref,enteredAt:new Date(x.entered_at).toISOString()}));
- const plan=planReservedArenaDrop({room,units,entries:entrants,asOf:at,...(random?{random}:{})});
+ const plan=planReservedArenaDrop({room,units,entries:entrants,asOf:at,fullGiveaway,...(random?{random}:{})});
  await db.query('INSERT INTO ajine_private.arena_reserved_drop_runs(room_id,entrant_count,offered_count,winner_count,release_count,dropped_at) VALUES($1,$2,$3,$4,$5,$6)',[roomId,plan.entrants,plan.offerQuantity,plan.awards.length,plan.unassigned.length,new Date(at)]);
  for(const a of plan.awards)await db.query('INSERT INTO ajine_private.arena_reserved_drop_awards(room_id,entry_id,reservation_id,position) VALUES($1,$2,$3,$4)',[roomId,a.entryId,a.reservationId,a.position]);
  if(plan.unassigned.length){
@@ -201,13 +201,13 @@ async function dropReservedRoom(db,roomId,{asOf,random}={}){
  return {roomId,entrants:plan.entrants,winners:plan.awards.length,released:n,awards:saved,replayed:false,newInventorySelections:0};
 }
 // Private transactional API for the scheduled worker; no public execution endpoint.
-export async function runReservedArenaDrop(db,{roomId}={}){
+export async function runReservedArenaDrop(db,{roomId,fullGiveaway=false}={}){
  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(roomId??''))throw Error('ARENA_DROP_ROOM_ID_INVALID');
  await db.query('BEGIN');
  try{
   if((await one(db,'SELECT current_database() AS name')).name!=='ajine_nft_postgres')throw Error('NFT_DB_MISMATCH');
   await db.query("SET LOCAL lock_timeout='5s'");
-  const result=await dropReservedRoom(db,roomId);
+  const result=await dropReservedRoom(db,roomId,{fullGiveaway});
   await db.query('SET CONSTRAINTS ALL IMMEDIATE');
   await db.query('COMMIT');
   return result;

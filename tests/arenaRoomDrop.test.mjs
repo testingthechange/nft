@@ -43,3 +43,13 @@ test('wrong database cannot run or dry-run a Drop',async()=>{
   await assert.rejects(run(db),/NFT_DB_MISMATCH/);assert.deepEqual(calls,['BEGIN','SELECT current_database() AS name','ROLLBACK']);
  }
 });
+
+test('full free cohort can drop early, but never drops partial; paid rooms unchanged',()=>{
+ const early='2027-01-01T00:30:00Z';
+ const free={...room,entryCapacity:3,distributionType:'giveaway',priceCents:0};
+ const result=plan(entrants(3),{room:free,asOf:early,fullGiveaway:true});
+ assert.equal(result.awards.length,3);assert.equal(result.unassigned.length,0);assert.equal(result.mintAuthorized,false);
+ for(const at of [early,room.dropAt])assert.throws(()=>plan(entrants(2),{room:free,asOf:at,fullGiveaway:true}),/GIVEAWAY_NOT_FULL/);
+ assert.throws(()=>plan(entrants(3),{room:free,asOf:early}),/DROP_ROOM_INVALID/);
+ assert.throws(()=>plan(entrants(3),{asOf:early,fullGiveaway:true}),/DROP_ROOM_INVALID/);
+});
