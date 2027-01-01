@@ -1,127 +1,165 @@
-import {createHash,createPrivateKey,createPublicKey,sign,verify} from 'node:crypto';
+import {createPrivateKey,createPublicKey,sign,verify} from 'node:crypto';
 import {resolveBetaMetadataUrl} from './nftBetaMetadataUri.mjs';
-import {permanentArtifactImage} from './permanentArtifactProjection.mjs';
+import {digest,verifyImage,albumBackImage} from './eslabImages.mjs';
 import {buildAlbumBackReturn} from './albumBackReturn.mjs';
 
-const digest=data=>createHash('sha256').update(data).digest('hex');
-function requireMatch(ok){
-  if(!ok) throw Error('ESLAB_PACKAGE_HELD');
+function check(ok){
+  if(!ok)throw Error('ESLAB_PACKAGE_HELD');
 }
 const present=x=>typeof x==='string'&&x.trim().length>0;
+const one=({rows})=>{check(rows.length===1);return rows[0];};
 
-async function download(url,max,accept){
-  const response=await fetch(url,{redirect:'error',headers:{Accept:accept},signal:AbortSignal.timeout(9000)});
-  requireMatch(response.ok && Number(response.headers.get('content-length')||0)<=max);
-  const chunks=[];
-  let size=0;
-  for await(const chunk of response.body){
-    size+=chunk.length;
-    requireMatch(size<=max);
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
-}
-
-export async function readArtwork(b,r,env=process.env){
+export async function readAccount(b,r,includeArt,env=process.env){
   const {default:pg}=await import('pg');
-  requireMatch(env.AJINE_COMMERCIAL_READONLY_DATABASE_URL);
+  check(env.AJINE_COMMERCIAL_READONLY_DATABASE_URL);
   const c=new pg.Client({connectionString:env.AJINE_COMMERCIAL_READONLY_DATABASE_URL,connectionTimeoutMillis:4000,statement_timeout:5000});
   await c.connect();
-  try{
-    const {rows}=await c.query(`SELECT p.payload,p.artwork_sha256,a.artwork_sha256 AS back_hash
-      FROM public.ownership_records o
-      JOIN public.ajine_mystery_preview_projection p ON p.ownership_record_id=o.id::text
-      JOIN public.ajine_album_back_projection a ON a.ownership_record_id=o.id::text AND a.registration_id=p.registration_id
+  try{return await accountQuery(c,b,r,includeArt);}finally{await c.end();}
+}
+export async function accountQuery(c,b,r,includeArt){
+    const fields=includeArt?`, p.payload,p.artwork_sha256,a.payload AS album_back,a.artwork_sha256 AS back_hash`:'';
+    const joins=includeArt?`JOIN public.ajine_mystery_preview_projection p ON p.ownership_record_id=o.id::text AND p.registration_id=$3
+      JOIN public.ajine_album_back_projection a ON a.ownership_record_id=o.id::text AND a.registration_id=$3`:'';
+    return one(await c.query(`SELECT o.id::text AS owner_record,o.manifest_record_id::text AS release,
+      o.cover_url,o.album_title,o.artist_name ${fields}
+      FROM public.ownership_records o ${joins}
       WHERE current_database()='directus_h9v5' AND o.id::text=$1 AND o.clerk_user_id=$2
-      AND p.registration_id=$3 AND o.copy_id='BETA-'||p.registration_id
-      AND 'COPY-'||o.copy_number::text=$4 AND 'ALBUM-BETA-'||o.share_id=$5
-      AND o.ownership_status IN ('registered','beta_registered') AND o.burned=false
+      AND o.copy_id='BETA-'||$3::text AND 'COPY-'||o.copy_number::text=$4 AND 'ALBUM-BETA-'||o.share_id=$5
+      AND o.ownership_status IN ('registered','beta_registered') AND o.burned::text='false'
       AND o."NFT_Status______"='minted' AND o.provenance_status='verified'
       AND o."Chain___"=$6 AND lower(o.nft_contract_address)=$7 AND o."NFT_Token_ID__"::text=$8`,
-      [b.record_id,b.user_id,b.registration_id,b.copy_number,r.album_id,b.network,b.contract_address.toLowerCase(),b.token_id]);
-    requireMatch(rows.length===1);
-    return rows[0];
-  }finally{await c.end();}
+      [String(b.record_id),b.user_id,b.registration_id,b.copy_number,r.album_id,b.network,b.contract_address.toLowerCase(),b.token_id]));
 }
 
-function card(raw,m){
-  requireMatch(raw?.assigned===true && raw.finalized===true && m?.assigned===true && m.finalized===true &&
-    present(m.serial) && m.serial===raw.serial && m.pairSha256===raw.artwork_sha256 &&
-    /^[a-f0-9]{64}$/.test(m.pairSha256) && [m.releaseCode,m.characterCode,m.rarity].every(present));
-  const image=side=>{
+async function readPinned(uri){
+  const {url}=resolveBetaMetadataUrl(uri);
+  const response=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(8000)});
+  check(response.ok);
+  let size=0;
+  const chunks=[];
+  for await(const chunk of response.body){
+    size+=chunk.length;
+    check(size<=65536);
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString());
+}
+
+async function card(raw,m){
+  check(raw?.assigned===true&&raw.finalized===true&&m?.assigned===true&&m.finalized===true&&
+    present(m.serial)&&m.serial===raw.serial&&m.pairSha256===raw.artwork_sha256&&
+    /^[a-f0-9]{64}$/.test(m.pairSha256)&&[m.releaseCode,m.characterCode,m.rarity].every(present));
+  async function image(side){
     const v=raw[side];
-    requireMatch(typeof v?.base64==='string'&&v.base64.length<=3000000&&v.sha256===m[side+'Sha256']);
-    const result=permanentArtifactImage(Buffer.from(v.base64,'base64'),v.sha256);
-    requireMatch(result.mime===v.mime);
+    check(typeof v?.base64==='string'&&v.base64.length<=3000000&&v.sha256===m[side+'Sha256']);
+    const result=await verifyImage(Buffer.from(v.base64,'base64'),v.sha256);
+    check(result.mime===v.mime&&result.base64===v.base64);
     return result;
-  };
+  }
   return {serial:m.serial,releaseCode:m.releaseCode,characterCode:m.characterCode,rarity:m.rarity,
-    pairSha256:m.pairSha256,front:image('front'),back:image('back')};
+    pairSha256:m.pairSha256,front:await image('front'),back:await image('back')};
 }
 
-export function assemble({b,r,back,assignment,projection,metadata,cover,key}){
+function identity(b,r){
+  return {requestId:b.request_id,registrationId:r.registration_id,ownershipRecordId:String(b.record_id),
+    albumId:r.album_id,copyNumber:r.album_copy_number};
+}
+function token(r){
+  return {network:r.polygon_network,contract:r.contract_address,tokenId:r.token_id,
+    transaction:r.transaction_hash,confirmedAt:r.mint_confirmation_date,metadataUri:r.metadata_url};
+}
+function verifyFile(bundle,key,b,r,expected){
+  check(bundle?.sha256===expected&&digest(bundle.file)===expected&&
+    verify(null,Buffer.from(bundle.file),key,Buffer.from(bundle.signature,'base64')));
+  const file=JSON.parse(bundle.file);
+  check(file.format==='blockradius.eslab.v1'&&Object.entries(identity(b,r)).every(([k,v])=>file[k]===v)
+    &&JSON.stringify(file.nft)===JSON.stringify(token(r)));
+}
+
+async function build(db,b,r,account,pinned){
+  const p=account.payload;
+  check([account.release,account.cover_url,account.album_title,account.artist_name].every(present));
+  const cover=one(await db.query(`SELECT artwork,artwork_sha256 FROM ajine_private.eslab_album_fronts
+    WHERE album_id=$1 AND manifest_record_id=$2 AND source_sha256=$3`,
+    [r.album_id,account.release,digest(account.cover_url)]));
+  const back=one(await db.query('SELECT * FROM public."Album_Back_Registry" WHERE registration_id=$1 FOR SHARE',[b.registration_id]));
+  const assignment=one(await db.query('SELECT * FROM public."Mystery_Card_Preview_Registry" WHERE registration_id=$1 FOR SHARE',[b.registration_id]));
   const a=buildAlbumBackReturn(back);
-  const p=projection.payload,m=metadata.mysteryCard;
-  requireMatch(p.schemaVersion==='ajine.permanent-mystery-artifact.v1' &&
-    projection.artwork_sha256===p.artwork_sha256 && projection.back_hash===a.artwork_sha256);
-  for(const item of [p,a,assignment]){
-    requireMatch(item.registration_id===r.registration_id&&item.album_id===r.album_id&&item.copy_number===r.album_copy_number);
+  check(p.schemaVersion==='ajine.permanent-mystery-artifact.v1'&&assignment.assembly_status==='verified'&&
+    account.artwork_sha256===p.artwork_sha256&&account.back_hash===a.artwork_sha256&&
+    account.album_back.artwork_sha256===a.artwork_sha256&&account.album_back.back_artwork===a.back_artwork);
+  for(const item of [p,a,account.album_back,assignment]){
+    check(item.registration_id===r.registration_id&&item.album_id===r.album_id&&item.copy_number===r.album_copy_number);
   }
-  requireMatch(metadata.registrationId===r.registration_id&&metadata.albumId===r.album_id&&metadata.copyNumber===r.album_copy_number &&
-    [metadata.albumTitle,metadata.artist].every(present) && assignment.assembly_status==='verified' &&
-    assignment.assignment_ref===m.serial && assignment.character_code===m.characterCode &&
-    assignment.release_code===m.releaseCode && assignment.rarity_tier===m.rarity &&
-    assignment.artwork_pair_sha256===m.pairSha256 && assignment.front_sha256===m.frontSha256 && assignment.back_sha256===m.backSha256);
-  const mystery=card(p,m);
+  const m={serial:assignment.assignment_ref,characterCode:assignment.character_code,releaseCode:assignment.release_code,
+    rarity:assignment.rarity_tier,pairSha256:assignment.artwork_pair_sha256,frontSha256:assignment.front_sha256,
+    backSha256:assignment.back_sha256,assigned:true,finalized:true};
+  // Only read immutable token metadata for corroboration. Never rebuild a live album manifest.
+  let metadata;
+  if(r.metadata_url.startsWith('ipfs://')){
+    metadata=await pinned(r.metadata_url);
+    check(metadata.registrationId===r.registration_id&&metadata.albumId===r.album_id&&metadata.copyNumber===r.album_copy_number
+      &&Object.entries(m).every(([k,v])=>metadata.mysteryCard?.[k]===v));
+  }
+  if(!metadata){
+    const uri=new URL(r.metadata_url);
+    check(uri.protocol==='https:'&&!uri.username&&!uri.password&&!uri.search&&!uri.hash&&!uri.port&&
+      ['ajine-nft-api.onrender.com','thirdparty-tz9x.onrender.com'].includes(uri.hostname)&&
+      (uri.pathname==='/beta/block-radius-copy/'+r.registration_id+'.json'||
+       (r.registration_id==='6'&&uri.pathname==='/beta/block-radius-copy.json')));
+  }
+  const mystery=await card(p,m);
   let bonus;
-  if(p.secondChance||metadata.secondChanceCard||p.card_count===3){
-    const extra=metadata.secondChanceCard;
-    requireMatch(p.card_count===3&&present(extra?.secondChanceSerial)&&extra.secondChanceSerial===p.secondChance?.secondChanceSerial&&extra.serial!==m.serial);
-    bonus={...card(p.secondChance,extra),secondChanceSerial:extra.secondChanceSerial};
+  if(p.secondChance||metadata?.secondChanceCard||p.card_count===3){
+    const extra=metadata?.secondChanceCard;
+    check(p.card_count===3&&present(extra?.secondChanceSerial)&&extra.secondChanceSerial===p.secondChance?.secondChanceSerial&&extra.serial!==m.serial);
+    bonus={...await card(p.secondChance,extra),secondChanceSerial:extra.secondChanceSerial};
   }
-  requireMatch(r.mint_confirmation_date&&r.registration_date&&key.asymmetricKeyType==='ed25519');
-  // Sign the exact UTF-8 file. JSONB key reordering cannot change the signed bytes.
-  const file=JSON.stringify({
-    format:'blockradius.eslab.v1',requestId:b.request_id,registrationId:r.registration_id,
-    albumId:r.album_id,copyNumber:r.album_copy_number,albumTitle:metadata.albumTitle,artist:metadata.artist,
-    registeredAt:r.registration_date,edition:a.edition,rarity:a.rarity,
-    nft:{network:r.polygon_network,contract:r.contract_address,tokenId:r.token_id,
-      transaction:r.transaction_hash,confirmedAt:r.mint_confirmation_date,metadataUri:r.metadata_url},
-    albumFront:permanentArtifactImage(cover,digest(cover)),
-    albumBack:{mime:'image/svg+xml',base64:Buffer.from(a.back_artwork).toString('base64'),sha256:a.artwork_sha256},
+  return JSON.stringify({
+    format:'blockradius.eslab.v1',...identity(b,r),albumTitle:account.album_title,artist:account.artist_name,
+    registeredAt:r.registration_date,edition:a.edition,rarity:a.rarity,nft:token(r),
+    albumFront:await verifyImage(Buffer.from(cover.artwork),cover.artwork_sha256),
+    albumBack:await albumBackImage(account.album_back.back_artwork),albumBackSourceSha256:a.artwork_sha256,
     mystery,...(bonus?{bonus}:{})
   });
-  const signature=sign(null,Buffer.from(file),key).toString('base64');
-  return {file,sha256:digest(file),signature};
 }
 
-export async function stagePackage(db,b,r,{env=process.env,read=readArtwork,get=download}={}){
-  requireMatch(present(env.ESLAB_SIGNING_KEY_PEM));
+// Caller holds the pending request lock and commits the file and ready marker together.
+export async function stagePackage(db,b,r,request,{env=process.env,read=readAccount,pinned=readPinned}={}){
+  check(r.mint_confirmation_date&&r.registration_date&&present(r.metadata_url)&&present(env.ESLAB_SIGNING_KEY_PEM));
   const key=createPrivateKey(env.ESLAB_SIGNING_KEY_PEM);
-  const {url}=resolveBetaMetadataUrl(r.metadata_url,{env});
-  const metadata=JSON.parse((await get(url,65536,'application/json')).toString());
-  const src=new URL(metadata.image);
-  const hosts=(env.ESLAB_COVER_HOSTS||'smartb5ajine.onrender.com,thirdparty-tz9x.onrender.com,directus-otul.onrender.com').split(',').map(s=>s.trim());
-  requireMatch(src.protocol==='https:'&&!src.username&&!src.password&&!src.port&&hosts.includes(src.hostname));
-  const cover=await get(src.href,2250000,'image/png,image/jpeg,image/webp');
-  const [back,assignment]=await Promise.all(['Album_Back_Registry','Mystery_Card_Preview_Registry'].map(async table=>{
-    const {rows}=await db.query('SELECT * FROM public."'+table+'" WHERE registration_id=$1 FOR SHARE',[b.registration_id]);
-    requireMatch(rows.length===1);
-    return rows[0];
-  }));
-  const projection=await read(b,r,env);
-  const bundle=assemble({b,r,back,assignment,projection,metadata,cover,key});
-  const {rows}=await db.query(`INSERT INTO ajine_private.export_holding_room(request_id,manifest)
-    VALUES($1,$2::jsonb) ON CONFLICT(request_id) DO UPDATE
-    SET manifest=ajine_private.export_holding_room.manifest || EXCLUDED.manifest
-    WHERE ajine_private.export_holding_room.status='pending'
-    AND (NOT (ajine_private.export_holding_room.manifest ? 'eslab')
-      OR ajine_private.export_holding_room.manifest->'eslab'->>'sha256'=$3)
-    RETURNING manifest->'eslab' AS stored`,[b.request_id,JSON.stringify({
-      schemaVersion:1,copyNumber:b.copy_number,complete:false,releaseEnabled:false,eslab:bundle
-    }),bundle.sha256]);
-  const stored=rows[0]?.stored;
-  requireMatch(stored?.file===bundle.file && stored.sha256===bundle.sha256 &&
-    verify(null,Buffer.from(stored.file),createPublicKey(key),Buffer.from(stored.signature,'base64')));
-  return {requestId:b.request_id,status:'ready',sha256:bundle.sha256,deliveryEnabled:false,execution_enabled:false};
+  check(key.asymmetricKeyType==='ed25519');
+  const pub=createPublicKey(key);
+  const ready=request.package_status==='ready';
+  check(ready||request.package_status==='pending');
+  const account=await read(b,r,!ready,env);
+  check(account.owner_record===String(b.record_id));
+  let sha=request.package_sha256;
+  if(!ready){
+    const file=await build(db,b,r,account,pinned);
+    sha=digest(file);
+    const bundle={file,sha256:sha,signature:sign(null,Buffer.from(file),key).toString('base64')};
+    const manifest={schemaVersion:1,copyNumber:b.copy_number,complete:false,releaseEnabled:false,
+      fileName:b.request_id+'.brx',eslab:bundle};
+    const result=await db.query(`INSERT INTO ajine_private.export_holding_room(request_id,manifest)
+      VALUES($1,$2::jsonb) ON CONFLICT(request_id) DO UPDATE
+      SET manifest=ajine_private.export_holding_room.manifest || EXCLUDED.manifest
+      WHERE ajine_private.export_holding_room.status='pending'
+      AND NOT (ajine_private.export_holding_room.manifest ? 'eslab')`,[b.request_id,JSON.stringify(manifest)]);
+    check(result.rowCount===1);
+  }
+  const saved=one(await db.query(`SELECT manifest->'eslab' AS stored FROM ajine_private.export_holding_room
+    WHERE request_id=$1 AND status='pending' AND manifest->>'releaseEnabled'='false' FOR SHARE`,[b.request_id]));
+  verifyFile(saved.stored,pub,b,r,sha);
+  if(!ready){
+    // Recheck the live account after image decoding and before marking the file ready.
+    const current=await read(b,r,false,env);
+    check(['owner_record','release','cover_url','album_title','artist_name'].every(k=>current[k]===account[k]));
+    const result=await db.query(`UPDATE ajine_private.export_requests
+      SET package_ready_at=now(),package_sha256=$2
+      WHERE id=$1 AND status='pending' AND package_status='pending' AND ownership_record_id=$3
+      RETURNING package_status`,[b.request_id,sha,String(b.record_id)]);
+    check(one(result).package_status==='ready');
+  }
+  return {requestId:b.request_id,status:'ready',sha256:sha,deliveryEnabled:false,execution_enabled:false};
 }
