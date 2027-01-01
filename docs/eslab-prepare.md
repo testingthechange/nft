@@ -15,3 +15,9 @@ Use a verified minted Amoy copy. Accept the agreement and check the ownership_re
 Reopen the same copy via Export. Verify the request ID, file digest and timestamp stay unchanged. A withdrawn request must fail recovery. A later submission needs fresh ownership, authorization, slab identity and replay checks. Never treat readiness alone as permission to release.
 
 Run `node --test tests/eslabPackage.test.mjs` with development dependencies installed. The tests use an isolated PostgreSQL engine with fixture tables and no live credentials.
+
+## Private export history and missing mint records
+
+Apply scripts/eslab-history.sql to the NFT database after scripts/eslab-prepare.sql. Look up ajine_private.eslab_export_history by export_id. Existing request UUIDs and requested_at timestamps are reused. prepared_at means the signed file was stored. exported_at remains null until a future verified delivery step. Keep the request and history private even after collectible display is removed. The view relies only on retained export_requests rows. Never delete these rows during account display cleanup.
+
+Only authenticated preparation may reconcile a missing NFT_Registry entry. Configure POLYGON_AMOY_RPC_URL, AJINE_AMOY_NFT_CONTRACT and AJINE_AMOY_CUSTODY_ADDRESS on the NFT API. The read-only commercial connection needs access to ownership_records including the mint transaction hash and wallet. The NFT role needs insert and lock rights on NFT_Registry. No signer for blockchain transactions is required. The registry insert commits with the holding-room package. A missing cover approval, conflicting evidence or failed proof leaves the original request pending. Existing records are never replaced. This step does not release artwork or change account visibility.
