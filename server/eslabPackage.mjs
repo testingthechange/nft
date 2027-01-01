@@ -21,6 +21,7 @@ export async function accountQuery(c,b,r,includeArt){
     const joins=includeArt?`JOIN public.ajine_mystery_preview_projection p ON p.ownership_record_id=o.id::text AND p.registration_id=$3
       JOIN public.ajine_album_back_projection a ON a.ownership_record_id=o.id::text AND a.registration_id=$3`:'';
     return one(await c.query(`SELECT o.id::text AS owner_record,o.manifest_record_id::text AS release,
+      o.nft_mint_transaction_hash AS mint_tx,o."Wallet_Address_" AS mint_wallet,
       o.cover_url,o.album_title,o.artist_name ${fields}
       FROM public.ownership_records o ${joins}
       WHERE current_database()='directus_h9v5' AND o.id::text=$1 AND o.clerk_user_id=$2
@@ -134,12 +135,15 @@ export async function stagePackage(db,b,r,request,{env=process.env,read=readAcco
   check(ready||request.package_status==='pending');
   const account=await read(b,r,!ready,env);
   check(account.owner_record===String(b.record_id));
+  const matchesMint=x=>x.mint_tx?.toLowerCase()===r.transaction_hash.toLowerCase() &&
+    x.mint_wallet?.toLowerCase()===r.owner_wallet.toLowerCase();
+  check(matchesMint(account));
   let sha=request.package_sha256;
   if(!ready){
     const file=await build(db,b,r,account,pinned);
     sha=digest(file);
     const bundle={file,sha256:sha,signature:sign(null,Buffer.from(file),key).toString('base64')};
-    const manifest={schemaVersion:1,copyNumber:b.copy_number,complete:false,releaseEnabled:false,
+    const manifest={exportId:request.id,requestedAt:request.created_at,schemaVersion:1,copyNumber:b.copy_number,complete:false,releaseEnabled:false,
       fileName:b.request_id+'.brx',eslab:bundle};
     const result=await db.query(`INSERT INTO ajine_private.export_holding_room(request_id,manifest)
       VALUES($1,$2::jsonb) ON CONFLICT(request_id) DO UPDATE
@@ -154,6 +158,7 @@ export async function stagePackage(db,b,r,request,{env=process.env,read=readAcco
   if(!ready){
     // Recheck the live account after image decoding and before marking the file ready.
     const current=await read(b,r,false,env);
+    check(matchesMint(current));
     check(['owner_record','release','cover_url','album_title','artist_name'].every(k=>current[k]===account[k]));
     const result=await db.query(`UPDATE ajine_private.export_requests
       SET package_ready_at=now(),package_sha256=$2
