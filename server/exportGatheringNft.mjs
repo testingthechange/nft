@@ -1,14 +1,13 @@
-import {readMysteryPreviewExport} from './mysteryPreviewExport.mjs';
 import {withMarketplaceDatabase} from './marketplacePersistence.mjs';
-export async function readExportNftSlots(b){
- return withMarketplaceDatabase(async db=>{
+export async function readExportNftSlots(b,prepare=null,run=withMarketplaceDatabase){
+ return run(async db=>{
   await db.query('BEGIN');
   try {
   const request=(await db.query("SELECT * FROM ajine_private.export_requests WHERE id=$1 AND status='pending' FOR UPDATE",[b.request_id])).rows[0];
   if(!request||request.registration_id!==b.registration_id||request.copy_number!==b.copy_number||request.network!==b.network||request.contract_address!==b.contract_address.toLowerCase()||request.token_id!==b.token_id)throw Error('EXPORT_REQUEST_HELD');
   const {rows}=await db.query(`SELECT r.registration_id,r.album_id,r.album_copy_number,r.registration_status,r.registration_date,r.purchase_transaction_id,n.contract_address,n.token_id,n.polygon_network,n.owner_wallet,n.mint_status,n.transaction_hash,n.metadata_url,n.mint_confirmation_date
  FROM public."Abum_Registration" r JOIN public."NFT_Registry" n ON n.album_registration_link=r.id AND n.registration_id=r.registration_id
- WHERE r.registration_id=$1 AND r.album_copy_number=$2`,[b.registration_id,b.copy_number]);
+ WHERE r.registration_id=$1 AND r.album_copy_number=$2 FOR SHARE OF r,n`,[b.registration_id,b.copy_number]);
   if(rows.length!==1)throw Error('EXPORT_NFT_RECORD_HELD');
   const r=rows[0];
   if(r.registration_status!=='verified'||r.mint_status!=='minted'||r.polygon_network!==b.network||r.contract_address?.toLowerCase()!==b.contract_address.toLowerCase()||r.token_id!==b.token_id||!/^0x[0-9a-f]{64}$/i.test(r.transaction_hash||'')||!/^0x[0-9a-f]{40}$/i.test(r.owner_wallet||''))throw Error('EXPORT_NFT_EVIDENCE_HELD');
@@ -18,6 +17,13 @@ export async function readExportNftSlots(b){
   const registrationFields={registrationId:r.registration_id,albumId:r.album_id,copyNumber:r.album_copy_number,registrationDate:r.registration_date,registrationStatus:r.registration_status,purchaseTransactionReference:r.purchase_transaction_id};
   if(Object.values(registrationFields).some(v=>v==null||v===''))throw Error('EXPORT_REGISTRATION_INCOMPLETE');
   const registrationEvidence={source:'nft.Abum_Registration',status:'stored_evidence_ready',slots:Object.fromEntries(Object.entries(registrationFields).map(([key,value])=>[key,{value,status:'ready'}]))};
+  if(prepare){
+    if(request.agreement_id!==b.agreement_id||request.ownership_record_id!==String(b.record_id))throw Error('EXPORT_AGREEMENT_MISMATCH');
+    const receipt=await prepare(db,b,r,request);
+    await db.query('COMMIT');
+    return receipt;
+  }
+  const {readMysteryPreviewExport}=await import('./mysteryPreviewExport.mjs');
   const mysteryCard=await readMysteryPreviewExport(db,r);
   const manifest={mysteryCard,registrationEvidence,schemaVersion:1,complete:false,releaseEnabled:false,copyNumber:b.copy_number,nftEvidence:evidence};
   await db.query("INSERT INTO ajine_private.export_holding_room(request_id,manifest) VALUES($1,$2::jsonb) ON CONFLICT(request_id) DO UPDATE SET manifest=ajine_private.export_holding_room.manifest || EXCLUDED.manifest",[b.request_id,JSON.stringify(manifest)]);

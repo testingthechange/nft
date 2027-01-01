@@ -727,8 +727,13 @@ createServer(async (req, res) => {
       if (supplied.length !== expected.length || !timingSafeEqual(supplied,expected)) { json(res,401,{error:'unauthorized'}); return; }
       let body;
       try { body = await readJson(req); } catch(error) { json(res,error.http || 400,{error:error.message}); return; }
-      if (!body || Object.keys(body).sort().join(',') !== 'contract_address,copy_number,event_type,network,registration_id,request_id,schema_version,token_id' ||
-          body.schema_version !== 1 || body.event_type !== 'pipeline5.export.preview' || body.network !== 'polygon-amoy' ||
+      const preparing=body?.event_type==='pipeline5.eslab.prepare';
+      const keys=preparing
+        ? 'agreement_id,contract_address,copy_number,event_type,network,record_id,registration_id,request_id,schema_version,token_id,user_id'
+        : 'contract_address,copy_number,event_type,network,registration_id,request_id,schema_version,token_id';
+      if (!body || Object.keys(body).sort().join(',') !== keys ||
+          (preparing && (!/^user_[A-Za-z0-9]+$/.test(body.user_id)||!Number.isSafeInteger(body.record_id)||body.record_id<1||!/^[a-f0-9-]{36}$/.test(body.agreement_id))) ||
+          body.schema_version !== 1 || (!preparing && body.event_type !== 'pipeline5.export.preview') || body.network !== 'polygon-amoy' ||
           !/^[A-Za-z0-9_-]{8,100}$/.test(typeof body.request_id==='string'?body.request_id:'') ||
           !/^[1-9][0-9]*$/.test(typeof body.registration_id==='string'?body.registration_id:'') ||
           !/^COPY-BETA-[1-9][0-9]*$/.test(typeof body.copy_number==='string'?body.copy_number:'') ||
@@ -740,6 +745,13 @@ createServer(async (req, res) => {
       let nftEvidence;
       try {
         const {readExportNftSlots}=await import('./exportGatheringNft.mjs');
+        if(preparing){
+          res.setHeader('Cache-Control','no-store');
+          const {stagePackage}=await import('./eslabPackage.mjs');
+          const receipt=await readExportNftSlots(body,stagePackage);
+          json(res,200,{ok:true,...receipt});
+          return;
+        }
         nftEvidence=await readExportNftSlots(body);
       } catch(e) {
         console.warn('AJINE_EXPORT_NFT_EVIDENCE_HELD',JSON.stringify({request_id:body.request_id}));
@@ -1270,7 +1282,3 @@ createServer(async (req, res) => {
       .catch(()=>console.error('AJINE_PRIVATE_REGISTRY_CONNECTION_FAIL'));
   }
 });
-
-
-
-

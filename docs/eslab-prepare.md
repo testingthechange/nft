@@ -1,0 +1,17 @@
+# E-Slab preparation
+
+Deploy the NFT side before stripe-beta and the account UI. Apply scripts/eslab-prepare.sql once on the NFT database after the two existing export tables. The API uses AJINE_CAMPAIGN_DATABASE_URL for that database and AJINE_COMMERCIAL_READONLY_DATABASE_URL for account records and both artwork projections. Install dependencies with native sharp support. Supply a dedicated, persistent Ed25519 PKCS8 private key as the secret ESLAB_SIGNING_KEY_PEM with real PEM line breaks. Keep it outside Git and separate from wallet credentials. Existing signatures depend on that key. Plan public-key retention before any rotation.
+
+## Album front
+
+My Collection stores the front URL, while the back and Mystery Card projections hold artwork. An operator must approve the original cover once per release. In the NFT service environment run `node scripts/approve-eslab-cover.mjs <share_id> <manifest_record_id> <approved-original-file> <independently-approved-sha256>`. Use the original master from the artist or release archive and the checksum approved for that exact release. The operator is responsible for matching that master to the release. The importer checks the bytes against the supplied checksum and binds them to the matching account and catalog URL. It cannot establish historical image content from a URL alone. It refuses overwrites. The operator needs read access to player_manifests and ownership_records and insert and read access on eslab_album_fronts.
+
+A missing approval, changed URL, mismatch, unreadable image, incomplete assignment or unverified additional card holds preparation. The first preparation corroborates IPFS assignments against pinned metadata. An HTTPS registry reference uses the registered assignment without requesting live album metadata. Additional cards require pinned evidence. The package contains a snapshot of the registered NFT reference and the selected copy's artwork. It carries no payment data, private keys, account login, audio or transfer authorization.
+
+## Staging check
+
+Use a verified minted Amoy copy. Accept the agreement and check the ownership_record_id on the pending request. Confirm Export. Check package_status, package_ready_at and package_sha256. The existing status field tracks authorization separately and stays pending until withdrawn. The private holding room contains the signed JSON file (manifest.eslab.file), its detached signature and digest. The .brx filename is manifest.fileName. The exact UTF-8 file string is signed. Keep the file private. Only a receipt is returned. No NFC submission or ownership transfer is enabled.
+
+Reopen the same copy via Export. Verify the request ID, file digest and timestamp stay unchanged. A withdrawn request must fail recovery. A later submission needs fresh ownership, authorization, slab identity and replay checks. Never treat readiness alone as permission to release.
+
+Run `node --test tests/eslabPackage.test.mjs` with development dependencies installed. The tests use an isolated PostgreSQL engine with fixture tables and no live credentials.
