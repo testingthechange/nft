@@ -1,3 +1,4 @@
+import {accountCover} from './eslabAccountCover.mjs';
 import {createPrivateKey,createPublicKey,sign,verify} from 'node:crypto';
 import {resolveBetaMetadataUrl} from './nftBetaMetadataUri.mjs';
 import {digest,verifyImage,albumBackImage} from './eslabImages.mjs';
@@ -24,6 +25,8 @@ export async function accountQuery(c,b,r,includeArt){
       o.nft_mint_transaction_hash AS mint_tx,o."Wallet_Address_" AS mint_wallet,
       o.cover_url,o.album_title,o.artist_name ${fields}
       FROM public.ownership_records o ${joins}
+      JOIN public.player_manifests catalog ON catalog.id::text=o.manifest_record_id::text
+        AND catalog.share_id=o.share_id AND catalog."coverUrl"=o.cover_url
       WHERE current_database()='directus_h9v5' AND o.id::text=$1 AND o.clerk_user_id=$2
       AND o.copy_id='BETA-'||$3::text AND 'COPY-'||o.copy_number::text=$4 AND 'ALBUM-BETA-'||o.share_id=$5
       AND o.ownership_status IN ('registered','beta_registered') AND o.burned::text='false'
@@ -77,12 +80,9 @@ function verifyFile(bundle,key,b,r,expected){
     &&JSON.stringify(file.nft)===JSON.stringify(token(r)));
 }
 
-async function build(db,b,r,account,pinned){
+async function build(db,b,r,account,pinned,fetcher){
   const p=account.payload;
   check([account.release,account.cover_url,account.album_title,account.artist_name].every(present));
-  const cover=one(await db.query(`SELECT artwork,artwork_sha256 FROM ajine_private.eslab_album_fronts
-    WHERE album_id=$1 AND manifest_record_id=$2 AND source_sha256=$3`,
-    [r.album_id,account.release,digest(account.cover_url)]));
   const back=one(await db.query('SELECT * FROM public."Album_Back_Registry" WHERE registration_id=$1 FOR SHARE',[b.registration_id]));
   const assignment=one(await db.query('SELECT * FROM public."Mystery_Card_Preview_Registry" WHERE registration_id=$1 FOR SHARE',[b.registration_id]));
   const a=buildAlbumBackReturn(back);
@@ -119,14 +119,14 @@ async function build(db,b,r,account,pinned){
   return JSON.stringify({
     format:'blockradius.eslab.v1',...identity(b,r),albumTitle:account.album_title,artist:account.artist_name,
     registeredAt:r.registration_date,edition:a.edition,rarity:a.rarity,nft:token(r),
-    albumFront:await verifyImage(Buffer.from(cover.artwork),cover.artwork_sha256),
+    albumFront:await accountCover(db,r.album_id,account,fetcher),
     albumBack:await albumBackImage(account.album_back.back_artwork),albumBackSourceSha256:a.artwork_sha256,
     mystery,...(bonus?{bonus}:{})
   });
 }
 
 // Caller holds the pending request lock and commits the file and ready marker together.
-export async function stagePackage(db,b,r,request,{env=process.env,read=readAccount,pinned=readPinned}={}){
+export async function stagePackage(db,b,r,request,{env=process.env,read=readAccount,pinned=readPinned,fetcher}={}){
   check(r.mint_confirmation_date&&r.registration_date&&present(r.metadata_url)&&present(env.ESLAB_SIGNING_KEY_PEM));
   const key=createPrivateKey(env.ESLAB_SIGNING_KEY_PEM);
   check(key.asymmetricKeyType==='ed25519');
@@ -140,7 +140,7 @@ export async function stagePackage(db,b,r,request,{env=process.env,read=readAcco
   check(matchesMint(account));
   let sha=request.package_sha256;
   if(!ready){
-    const file=await build(db,b,r,account,pinned);
+    const file=await build(db,b,r,account,pinned,fetcher);
     sha=digest(file);
     const bundle={file,sha256:sha,signature:sign(null,Buffer.from(file),key).toString('base64')};
     const manifest={exportId:request.id,requestedAt:request.created_at,schemaVersion:1,copyNumber:b.copy_number,complete:false,releaseEnabled:false,
