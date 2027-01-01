@@ -38,7 +38,7 @@ test('registration, package commit, recovery, withdrawal and rollback',async t=>
     user_id:'user_real',contract_address:'0x'+'a'.repeat(40),token_id:'9',network:'polygon-amoy',action:'accept'};
   const album='ALBUM-BETA-share_475784';
   const id={registration_id:b.registration_id,copy_number:b.copy_number,album_id:album};
-  const url='https://example.invalid/registered.png';
+  const url='https://block-7306-player.s3.us-west-1.amazonaws.com/storage/projects/475784/cover/cover/COVER/registered.png';
   const front=await sharp({create:{width:20,height:20,channels:3,background:'red'}}).png().toBuffer();
   const art=await verifyImage(front,digest(front));
   const svg='<svg xmlns="http://www.w3.org/2000/svg" width="40" height="60"><rect width="40" height="60"/></svg>';
@@ -55,6 +55,7 @@ test('registration, package commit, recovery, withdrawal and rollback',async t=>
       '9'::text token_id,'polygon-amoy'::text polygon_network,'${b.contract_address}'::text owner_wallet,
       'minted'::text mint_status,'0x${'f'.repeat(64)}'::text transaction_hash,'ipfs://bafy${'a'.repeat(45)}'::text metadata_url,now() mint_confirmation_date;
     ALTER TABLE "NFT_Registry" ADD UNIQUE (registration_id);
+    CREATE TABLE player_manifests AS SELECT 10 id,'share_475784'::text share_id,'${url}'::text "coverUrl";
     CREATE TABLE ownership_records AS SELECT '0x${'f'.repeat(64)}'::text nft_mint_transaction_hash,
       '${b.contract_address}'::text "Wallet_Address_",42 id,10 manifest_record_id,'${url}'::text cover_url,'Album'::text album_title,'Artist'::text artist_name,
       'user_real'::text clerk_user_id,'BETA-48'::text copy_id,'BETA-14'::text copy_number,'share_475784'::text share_id,
@@ -82,12 +83,25 @@ test('registration, package commit, recovery, withdrawal and rollback',async t=>
       ...payload,serial:payload.serial,characterCode:'A',releaseCode:'R',rarity:'Common',
       pairSha256:payload.artwork_sha256,frontSha256:art.sha256,backSha256:art.sha256}};
   };
-  const prepare=(params=b)=>readExportNftSlots(params,(db,b,r,request)=>stagePackage(db,b,r,request,{env,read,pinned}),run);
+  let downloads=0,available=false;
+  const fetcher=async(src,options)=>{
+    assert.equal(src,url);
+    assert.equal(options.redirect,'error');
+    downloads++;
+    return available?new Response(front):new Response(null,{status:404});
+  };
+  const prepare=(params=b)=>readExportNftSlots(params,(db,b,r,request)=>stagePackage(db,b,r,request,{env,read,pinned,fetcher}),run);
   const log=async()=> (await pg.query('SELECT * FROM ajine_private.export_requests')).rows[0];
   const stored=async()=> (await pg.query('SELECT manifest FROM ajine_private.export_holding_room')).rows[0]?.manifest;
   assert.equal((await stageExportRequest(b,run)).packageStatus,'pending');
   assert.equal((await log()).ownership_record_id,'42');
   await assert.rejects(prepare());
+  assert.equal(downloads,1);
+  available=true;
+  await pg.exec(`UPDATE player_manifests SET "coverUrl"='different'`);
+  await assert.rejects(prepare());
+  assert.equal(downloads,1);
+  await pg.query('UPDATE player_manifests SET "coverUrl"=$1',[url]);
   await pg.query('INSERT INTO ajine_private.eslab_album_fronts VALUES ($1,$2,$3,$4,$5,now())',[album,'10',digest(url),digest('wrong'),front]);
   await assert.rejects(prepare());
   await pg.query('UPDATE ajine_private.eslab_album_fronts SET artwork_sha256=$1',[digest(front)]);
@@ -111,8 +125,9 @@ test('registration, package commit, recovery, withdrawal and rollback',async t=>
   assert.equal(requested.exported_at,null);
   assert.equal(requested.prepared_at,null);
   await pg.exec('DELETE FROM "NFT_Registry"');
+  await pg.exec('DELETE FROM ajine_private.eslab_album_fronts');
   const recover=(owner=b.contract_address)=>readExportNftSlots(b,
-    (db,b,r,request)=>stagePackage(db,b,r,request,{env,read,pinned}),run,
+    (db,b,r,request)=>stagePackage(db,b,r,request,{env,read,pinned,fetcher}),run,
     {read,proof:async(body,r,tx)=>{
       assert.equal(tx,'0x'+'f'.repeat(64));
       assert.equal(r.album_id,album);
@@ -132,7 +147,14 @@ test('registration, package commit, recovery, withdrawal and rollback',async t=>
   assert.equal((await history()).status,'pending');
   assert.equal(await stored(),undefined);
   await pg.exec('DELETE FROM "NFT_Registry"');
+  assert.equal((await pg.query('SELECT * FROM ajine_private.eslab_album_fronts')).rows.length,0);
   const receipt=await recover();
+  const savedCover=(await pg.query('SELECT * FROM ajine_private.eslab_album_fronts')).rows[0];
+  assert.equal(savedCover.source_sha256,digest(url));
+  assert.equal(savedCover.artwork_sha256,digest(front));
+  assert.deepEqual(Buffer.from(savedCover.artwork),front);
+  const count=downloads;
+  available=false;
   assert.equal((await pg.query('SELECT * FROM "NFT_Registry"')).rows.length,1);
   const row=await log(),manifest=await stored(),s=manifest.eslab;
   assert.equal(manifest.exportId,requested.export_id);
@@ -151,6 +173,7 @@ test('registration, package commit, recovery, withdrawal and rollback',async t=>
   offline=true;
   assert.equal((await stageExportRequest({...b,request_id:randomUUID()},run)).requestId,b.request_id);
   assert.deepEqual(await prepare(),receipt);
+  assert.equal(downloads,count);
   assert.deepEqual(await stored(),manifest);
   await pg.exec('UPDATE ownership_records SET burned=true');
   assert.equal((await history()).export_id,b.request_id);
@@ -162,4 +185,21 @@ test('registration, package commit, recovery, withdrawal and rollback',async t=>
   await stageExportRequest({...b,action:'withdraw'},run);
   assert.equal((await log()).package_status,'withdrawn');
   await assert.rejects(prepare());
+});
+
+test('account cover restricts project, host, path and download size',async()=>{
+  const {fetchCover}=await import('../server/eslabAccountCover.mjs');
+  const album='ALBUM-BETA-share_930655';
+  const base='https://block-7306-player.s3.us-west-1.amazonaws.com/storage/projects/930655/cover/';
+  let calls=0;
+  const get=async()=>{ calls++; return new Response('data'); };
+  for(const url of [base+'../x',base+'%2e%2e/x',base+'x?y',base+'a#b',base+'x\\y',
+    base.replace('930655','999')+'x',base.replace('.com/','.com.example.org/')+'x']){
+    await assert.rejects(fetchCover(album,url,get),/COVER_HELD/);
+  }
+  assert.equal(calls,0);
+  for(const response of [new Response('x',{headers:{'content-length':'2'}}),
+    new Response(new Uint8Array(2250001)),new Response(null,{status:302})]){
+    await assert.rejects(fetchCover(album,base+'art.png',async()=>response),/COVER_HELD/);
+  }
 });
