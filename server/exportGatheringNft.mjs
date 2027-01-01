@@ -1,7 +1,6 @@
-import {readMysteryPreviewExport} from './mysteryPreviewExport.mjs';
 import {withMarketplaceDatabase} from './marketplacePersistence.mjs';
-export async function readExportNftSlots(b,prepare=null){
- return withMarketplaceDatabase(async db=>{
+export async function readExportNftSlots(b,prepare=null,run=withMarketplaceDatabase){
+ return run(async db=>{
   await db.query('BEGIN');
   try {
   const request=(await db.query("SELECT * FROM ajine_private.export_requests WHERE id=$1 AND status='pending' FOR UPDATE",[b.request_id])).rows[0];
@@ -19,11 +18,12 @@ export async function readExportNftSlots(b,prepare=null){
   if(Object.values(registrationFields).some(v=>v==null||v===''))throw Error('EXPORT_REGISTRATION_INCOMPLETE');
   const registrationEvidence={source:'nft.Abum_Registration',status:'stored_evidence_ready',slots:Object.fromEntries(Object.entries(registrationFields).map(([key,value])=>[key,{value,status:'ready'}]))};
   if(prepare){
-    if(request.agreement_id!==b.agreement_id)throw Error('EXPORT_AGREEMENT_MISMATCH');
-    const receipt=await prepare(db,b,r);
+    if(request.agreement_id!==b.agreement_id||request.ownership_record_id!==String(b.record_id))throw Error('EXPORT_AGREEMENT_MISMATCH');
+    const receipt=await prepare(db,b,r,request);
     await db.query('COMMIT');
     return receipt;
   }
+  const {readMysteryPreviewExport}=await import('./mysteryPreviewExport.mjs');
   const mysteryCard=await readMysteryPreviewExport(db,r);
   const manifest={mysteryCard,registrationEvidence,schemaVersion:1,complete:false,releaseEnabled:false,copyNumber:b.copy_number,nftEvidence:evidence};
   await db.query("INSERT INTO ajine_private.export_holding_room(request_id,manifest) VALUES($1,$2::jsonb) ON CONFLICT(request_id) DO UPDATE SET manifest=ajine_private.export_holding_room.manifest || EXCLUDED.manifest",[b.request_id,JSON.stringify(manifest)]);
