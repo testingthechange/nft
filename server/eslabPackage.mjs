@@ -80,7 +80,8 @@ function verifyFile(bundle,key,b,r,expected){
     &&JSON.stringify(file.nft)===JSON.stringify(token(r)));
 }
 
-async function build(db,b,r,account,pinned,fetcher){
+async function build(db,b,r,account,pinned,fetcher,mark){
+  mark('artwork_records');
   const p=account.payload;
   check([account.release,account.cover_url,account.album_title,account.artist_name].every(present));
   const back=one(await db.query('SELECT * FROM public."Album_Back_Registry" WHERE registration_id=$1 FOR SHARE',[b.registration_id]));
@@ -96,6 +97,7 @@ async function build(db,b,r,account,pinned,fetcher){
     rarity:assignment.rarity_tier,pairSha256:assignment.artwork_pair_sha256,frontSha256:assignment.front_sha256,
     backSha256:assignment.back_sha256,assigned:true,finalized:true};
   // Only read immutable token metadata for corroboration. Never rebuild a live album manifest.
+  mark('metadata');
   let metadata;
   if(r.metadata_url.startsWith('ipfs://')){
     metadata=await pinned(r.metadata_url);
@@ -109,30 +111,38 @@ async function build(db,b,r,account,pinned,fetcher){
       (uri.pathname==='/beta/block-radius-copy/'+r.registration_id+'.json'||
        (r.registration_id==='6'&&uri.pathname==='/beta/block-radius-copy.json')));
   }
+  mark('mystery');
   const mystery=await card(p,m);
   let bonus;
   if(p.secondChance||metadata?.secondChanceCard||p.card_count===3){
+    mark('bonus');
     const extra=metadata?.secondChanceCard;
     check(p.card_count===3&&present(extra?.secondChanceSerial)&&extra.secondChanceSerial===p.secondChance?.secondChanceSerial&&extra.serial!==m.serial);
     bonus={...await card(p.secondChance,extra),secondChanceSerial:extra.secondChanceSerial};
   }
+  mark('album_front');
+  const albumFront=await accountCover(db,r.album_id,account,fetcher);
+  mark('album_back');
+  const albumBack=await albumBackImage(account.album_back.back_artwork);
   return JSON.stringify({
     format:'blockradius.eslab.v1',...identity(b,r),albumTitle:account.album_title,artist:account.artist_name,
     registeredAt:r.registration_date,edition:a.edition,rarity:a.rarity,nft:token(r),
-    albumFront:await accountCover(db,r.album_id,account,fetcher),
-    albumBack:await albumBackImage(account.album_back.back_artwork),albumBackSourceSha256:a.artwork_sha256,
+    albumFront,
+    albumBack,albumBackSourceSha256:a.artwork_sha256,
     mystery,...(bonus?{bonus}:{})
   });
 }
 
 // Caller holds the pending request lock and commits the file and ready marker together.
-export async function stagePackage(db,b,r,request,{env=process.env,read=readAccount,pinned=readPinned,fetcher}={}){
+export async function stagePackage(db,b,r,request,{env=process.env,read=readAccount,pinned=readPinned,fetcher,mark=()=>{}}={}){
+  mark('signing_key');
   check(r.mint_confirmation_date&&r.registration_date&&present(r.metadata_url)&&present(env.ESLAB_SIGNING_KEY_PEM));
   const key=createPrivateKey(env.ESLAB_SIGNING_KEY_PEM);
   check(key.asymmetricKeyType==='ed25519');
   const pub=createPublicKey(key);
   const ready=request.package_status==='ready';
   check(ready||request.package_status==='pending');
+  mark('artwork_read');
   const account=await read(b,r,!ready,env);
   check(account.owner_record===String(b.record_id));
   const matchesMint=x=>x.mint_tx?.toLowerCase()===r.transaction_hash.toLowerCase() &&
@@ -140,7 +150,8 @@ export async function stagePackage(db,b,r,request,{env=process.env,read=readAcco
   check(matchesMint(account));
   let sha=request.package_sha256;
   if(!ready){
-    const file=await build(db,b,r,account,pinned,fetcher);
+    const file=await build(db,b,r,account,pinned,fetcher,mark);
+    mark('sign_and_store');
     sha=digest(file);
     const bundle={file,sha256:sha,signature:sign(null,Buffer.from(file),key).toString('base64')};
     const manifest={exportId:request.id,requestedAt:request.created_at,schemaVersion:1,copyNumber:b.copy_number,complete:false,releaseEnabled:false,
@@ -152,14 +163,17 @@ export async function stagePackage(db,b,r,request,{env=process.env,read=readAcco
       AND NOT (ajine_private.export_holding_room.manifest ? 'eslab')`,[b.request_id,JSON.stringify(manifest)]);
     check(result.rowCount===1);
   }
+  mark('stored_signature');
   const saved=one(await db.query(`SELECT manifest->'eslab' AS stored FROM ajine_private.export_holding_room
     WHERE request_id=$1 AND status='pending' AND manifest->>'releaseEnabled'='false' FOR SHARE`,[b.request_id]));
   verifyFile(saved.stored,pub,b,r,sha);
   if(!ready){
     // Recheck the live account after image decoding and before marking the file ready.
+    mark('account_recheck');
     const current=await read(b,r,false,env);
     check(matchesMint(current));
     check(['owner_record','release','cover_url','album_title','artist_name'].every(k=>current[k]===account[k]));
+    mark('ready_marker');
     const result=await db.query(`UPDATE ajine_private.export_requests
       SET package_ready_at=now(),package_sha256=$2
       WHERE id=$1 AND status='pending' AND package_status='pending' AND ownership_record_id=$3

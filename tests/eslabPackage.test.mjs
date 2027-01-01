@@ -90,7 +90,7 @@ test('registration, package commit, recovery, withdrawal and rollback',async t=>
     downloads++;
     return available?new Response(front):new Response(null,{status:404});
   };
-  const prepare=(params=b)=>readExportNftSlots(params,(db,b,r,request)=>stagePackage(db,b,r,request,{env,read,pinned,fetcher}),run);
+  const prepare=(params=b)=>readExportNftSlots(params,(db,b,r,request,{mark})=>stagePackage(db,b,r,request,{env,read,pinned,fetcher,mark}),run);
   const log=async()=> (await pg.query('SELECT * FROM ajine_private.export_requests')).rows[0];
   const stored=async()=> (await pg.query('SELECT manifest FROM ajine_private.export_holding_room')).rows[0]?.manifest;
   assert.equal((await stageExportRequest(b,run)).packageStatus,'pending');
@@ -127,13 +127,17 @@ test('registration, package commit, recovery, withdrawal and rollback',async t=>
   await pg.exec('DELETE FROM "NFT_Registry"');
   await pg.exec('DELETE FROM ajine_private.eslab_album_fronts');
   const recover=(owner=b.contract_address)=>readExportNftSlots(b,
-    (db,b,r,request)=>stagePackage(db,b,r,request,{env,read,pinned,fetcher}),run,
+    (db,b,r,request,{mark})=>stagePackage(db,b,r,request,{env,read,pinned,fetcher,mark}),run,
     {read,proof:async(body,r,tx)=>{
       assert.equal(tx,'0x'+'f'.repeat(64));
       assert.equal(r.album_id,album);
       return {owner,uri:'ipfs://bafy'+'a'.repeat(45),confirmedAt:new Date()};
     }});
+  const warning=t.mock.method(console,'warn',()=>{});
   await assert.rejects(recover('0x'+'b'.repeat(40)),/EXPORT_MINT_PROOF_HELD/);
+  assert.deepEqual(warning.mock.calls.at(-1).arguments,['AJINE_ESLAB_PREPARE_HELD',
+    JSON.stringify({request_id:b.request_id,stage:'account_wallet',reason:'held'})]);
+  warning.mock.restore();
   await pg.exec('UPDATE ownership_records SET burned=true');
   await assert.rejects(recover());
   await pg.exec('UPDATE ownership_records SET burned=false');
