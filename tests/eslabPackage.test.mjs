@@ -30,7 +30,7 @@ test('registration, package commit, recovery, withdrawal and rollback',async t=>
     return {...res,rowCount:res.affectedRows};
   }};
   const run=f=>f(db);
-  for(const name of ['pipeline2-export-requests','pipeline2-export-holding-room','eslab-prepare','eslab-prepare'])
+  for(const name of ['pipeline2-export-requests','pipeline2-export-holding-room','eslab-prepare','eslab-prepare','eslab-history','eslab-history'])
     await pg.exec(await readFile(new URL('../scripts/'+name+'.sql',import.meta.url),'utf8'));
   const {privateKey,publicKey}=generateKeyPairSync('ed25519');
   const env={ESLAB_SIGNING_KEY_PEM:privateKey.export({type:'pkcs8',format:'pem'}).toString()};
@@ -54,7 +54,9 @@ test('registration, package commit, recovery, withdrawal and rollback',async t=>
     CREATE TABLE "NFT_Registry" AS SELECT 1 album_registration_link,'48'::text registration_id,'${b.contract_address}'::text contract_address,
       '9'::text token_id,'polygon-amoy'::text polygon_network,'${b.contract_address}'::text owner_wallet,
       'minted'::text mint_status,'0x${'f'.repeat(64)}'::text transaction_hash,'ipfs://bafy${'a'.repeat(45)}'::text metadata_url,now() mint_confirmation_date;
-    CREATE TABLE ownership_records AS SELECT 42 id,10 manifest_record_id,'${url}'::text cover_url,'Album'::text album_title,'Artist'::text artist_name,
+    ALTER TABLE "NFT_Registry" ADD UNIQUE (registration_id);
+    CREATE TABLE ownership_records AS SELECT '0x${'f'.repeat(64)}'::text nft_mint_transaction_hash,
+      '${b.contract_address}'::text "Wallet_Address_",42 id,10 manifest_record_id,'${url}'::text cover_url,'Album'::text album_title,'Artist'::text artist_name,
       'user_real'::text clerk_user_id,'BETA-48'::text copy_id,'BETA-14'::text copy_number,'share_475784'::text share_id,
       'beta_registered'::text ownership_status,false burned,'minted'::text "NFT_Status______",'verified'::text provenance_status,
       'polygon-amoy'::text "Chain___",'${b.contract_address}'::text nft_contract_address,9 "NFT_Token_ID__";
@@ -103,8 +105,40 @@ test('registration, package commit, recovery, withdrawal and rollback',async t=>
   assert.equal((await log()).package_status,'pending');
   assert.equal(await stored(),undefined);
   badRead=false;
-  const receipt=await prepare();
+  const history=async()=> (await pg.query('SELECT * FROM ajine_private.eslab_export_history')).rows[0];
+  const requested=await history();
+  assert.equal(requested.export_id,b.request_id);
+  assert.equal(requested.exported_at,null);
+  assert.equal(requested.prepared_at,null);
+  await pg.exec('DELETE FROM "NFT_Registry"');
+  const recover=(owner=b.contract_address)=>readExportNftSlots(b,
+    (db,b,r,request)=>stagePackage(db,b,r,request,{env,read,pinned}),run,
+    {read,proof:async(body,r,tx)=>{
+      assert.equal(tx,'0x'+'f'.repeat(64));
+      assert.equal(r.album_id,album);
+      return {owner,uri:'ipfs://bafy'+'a'.repeat(45),confirmedAt:new Date()};
+    }});
+  await assert.rejects(recover('0x'+'b'.repeat(40)),/EXPORT_MINT_PROOF_HELD/);
+  await pg.exec('UPDATE ownership_records SET burned=true');
+  await assert.rejects(recover());
+  await pg.exec('UPDATE ownership_records SET burned=false');
+  await pg.exec(`UPDATE "Album_Back_Registry" SET status='held'`);
+  await assert.rejects(recover());
+  assert.equal((await pg.query('SELECT * FROM "NFT_Registry"')).rows.length,0);
+  await pg.exec(`UPDATE "Album_Back_Registry" SET status='registered'`);
+  await pg.exec(`INSERT INTO "NFT_Registry" (registration_id,transaction_hash)
+    VALUES ('other','0x${'f'.repeat(64)}')`);
+  await assert.rejects(recover(),/EXPORT_MINT_PROOF_HELD/);
+  assert.equal((await history()).status,'pending');
+  assert.equal(await stored(),undefined);
+  await pg.exec('DELETE FROM "NFT_Registry"');
+  const receipt=await recover();
+  assert.equal((await pg.query('SELECT * FROM "NFT_Registry"')).rows.length,1);
   const row=await log(),manifest=await stored(),s=manifest.eslab;
+  assert.equal(manifest.exportId,requested.export_id);
+  assert.equal(manifest.requestedAt,requested.requested_at.toISOString());
+  assert.ok((await history()).prepared_at);
+  assert.equal((await history()).exported_at,null);
   assert.equal(row.package_status,'ready');
   assert.equal(row.package_sha256,receipt.sha256);
   assert.equal(receipt.deliveryEnabled,false);
@@ -119,6 +153,8 @@ test('registration, package commit, recovery, withdrawal and rollback',async t=>
   assert.deepEqual(await prepare(),receipt);
   assert.deepEqual(await stored(),manifest);
   await pg.exec('UPDATE ownership_records SET burned=true');
+  assert.equal((await history()).export_id,b.request_id);
+  assert.equal((await history()).status,'ready');
   await assert.rejects(prepare());
   await pg.exec('UPDATE ownership_records SET burned=false');
   await pg.exec("UPDATE ajine_private.export_holding_room SET manifest=jsonb_set(manifest,'{eslab,file}',to_jsonb('changed'::text))");
